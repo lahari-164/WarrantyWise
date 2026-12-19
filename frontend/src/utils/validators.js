@@ -2,6 +2,7 @@ import {
   ALLOWED_DOCUMENT_EXTENSIONS,
   DEFAULT_MAX_FILE_SIZE_BYTES,
   MAX_WARRANTY_MONTHS,
+  MIN_SUPPORTED_DATE,
   PRODUCT_CATEGORIES,
 } from './constants';
 import { formatFileSize, parseDateOnlyUTC, todayDateOnlyUTC } from './formatters';
@@ -72,7 +73,7 @@ export function validateProductForm(values) {
   if (!values.purchaseDate) {
     errors.purchaseDate = 'Purchase date is required';
   } else if (!parseDateOnlyUTC(values.purchaseDate)) {
-    errors.purchaseDate = 'Please enter a valid date (YYYY-MM-DD)';
+    errors.purchaseDate = `Enter a valid date on or after ${MIN_SUPPORTED_DATE}`;
   } else if (values.purchaseDate > todayDateOnlyUTC()) {
     errors.purchaseDate = 'Purchase date cannot be in the future';
   }
@@ -150,7 +151,7 @@ export function validateMaintenanceForm(values, { requireProduct = true } = {}) 
   if (!values.serviceDate) {
     errors.serviceDate = 'Service date is required';
   } else if (!parseDateOnlyUTC(values.serviceDate)) {
-    errors.serviceDate = 'Enter a valid date (YYYY-MM-DD)';
+    errors.serviceDate = `Enter a valid date on or after ${MIN_SUPPORTED_DATE}`;
   } else if (values.status === 'completed' && values.serviceDate > todayDateOnlyUTC()) {
     errors.serviceDate = 'Completed service cannot have a future date';
   }
@@ -168,7 +169,7 @@ export function validateMaintenanceForm(values, { requireProduct = true } = {}) 
 
   if (values.nextServiceDate) {
     if (!parseDateOnlyUTC(values.nextServiceDate)) {
-      errors.nextServiceDate = 'Enter a valid date (YYYY-MM-DD)';
+      errors.nextServiceDate = `Enter a valid date on or after ${MIN_SUPPORTED_DATE}`;
     } else if (values.serviceDate && values.nextServiceDate <= values.serviceDate) {
       errors.nextServiceDate = 'Next service date must be later than the service date';
     }
@@ -192,7 +193,7 @@ export function validateExtendedWarrantyForm(values) {
   if (!values.purchaseDate) {
     errors.purchaseDate = 'Extended warranty purchase date is required';
   } else if (!parseDateOnlyUTC(values.purchaseDate)) {
-    errors.purchaseDate = 'Please enter a valid date (YYYY-MM-DD)';
+    errors.purchaseDate = `Enter a valid date on or after ${MIN_SUPPORTED_DATE}`;
   } else if (values.purchaseDate > todayDateOnlyUTC()) {
     errors.purchaseDate = 'Purchase date cannot be in the future';
   }
@@ -211,13 +212,13 @@ export function validateExtendedWarrantyForm(values) {
   if (!values.coverageStartDate) {
     errors.coverageStartDate = 'Coverage start date is required';
   } else if (!parseDateOnlyUTC(values.coverageStartDate)) {
-    errors.coverageStartDate = 'Please enter a valid date (YYYY-MM-DD)';
+    errors.coverageStartDate = `Enter a valid date on or after ${MIN_SUPPORTED_DATE}`;
   }
 
   if (!values.coverageEndDate) {
     errors.coverageEndDate = 'Coverage end date is required';
   } else if (!parseDateOnlyUTC(values.coverageEndDate)) {
-    errors.coverageEndDate = 'Please enter a valid date (YYYY-MM-DD)';
+    errors.coverageEndDate = `Enter a valid date on or after ${MIN_SUPPORTED_DATE}`;
   } else if (values.coverageStartDate && values.coverageEndDate < values.coverageStartDate) {
     errors.coverageEndDate = 'Coverage end date cannot be before the start date';
   }

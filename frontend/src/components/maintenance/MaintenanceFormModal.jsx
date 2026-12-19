@@ -3,6 +3,7 @@ import { AlertCircle, X } from 'lucide-react';
 import { Input } from '../common/Input';
 import { Select } from '../common/Select';
 import { Button } from '../common/Button';
+import { MIN_SUPPORTED_DATE } from '../../utils/constants';
 import { todayDateOnlyUTC } from '../../utils/formatters';
 import { validateMaintenanceForm } from '../../utils/validators';
 
@@ -193,6 +194,7 @@ function MaintenanceFormDialog({
               label="Service Date *"
               name="serviceDate"
               type="date"
+              min={MIN_SUPPORTED_DATE}
               max={values.status === 'completed' ? today : undefined}
               value={values.serviceDate}
               onChange={handleChange}
@@ -204,6 +206,7 @@ function MaintenanceFormDialog({
               label="Next Service Date"
               name="nextServiceDate"
               type="date"
+              min={MIN_SUPPORTED_DATE}
               value={values.nextServiceDate}
               onChange={handleChange}
               error={errors.nextServiceDate}

@@ -1,3 +1,5 @@
+import { MIN_SUPPORTED_YEAR } from './constants';
+
 const INR_FORMATTER = new Intl.NumberFormat('en-IN', {
   style: 'currency',
   currency: 'INR',
@@ -29,6 +31,7 @@ export function formatINR(value) {
 export function parseDateOnlyUTC(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const [y, m, d] = value.split('-').map(Number);
+  if (y < MIN_SUPPORTED_YEAR) return null;
   const date = new Date(Date.UTC(y, m - 1, d));
   if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) {
     return null;

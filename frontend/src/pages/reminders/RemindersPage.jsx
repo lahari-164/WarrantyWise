@@ -53,6 +53,7 @@ export function RemindersPage() {
   const [reminders, setReminders] = useState([]);
   const [expiredOriginal, setExpiredOriginal] = useState([]);
   const [expiredExtended, setExpiredExtended] = useState([]);
+  const [expiredOriginalError, setExpiredOriginalError] = useState('');
   const [activeTab, setActiveTab] = useState('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -63,13 +64,20 @@ export function RemindersPage() {
 
     Promise.all([
       getDashboard(),
-      getProducts({ warrantyStatus: 'expired', sort: 'expiry_desc' }).catch(() => ({ products: [] })),
+      getProducts({ warrantyStatus: 'expired', sort: 'expiry_desc' })
+        .then((result) => ({ result, error: null }))
+        .catch((requestError) => ({ result: null, error: requestError })),
     ])
-      .then(([dashRes, expiredOrigRes]) => {
+      .then(([dashRes, expiredOrigRequest]) => {
         if (cancelled) return;
         setReminders(dashRes?.reminders || []);
         setExpiredExtended(dashRes?.expiredExtendedWarranties || []);
-        setExpiredOriginal(expiredOrigRes?.products || []);
+        setExpiredOriginal(expiredOrigRequest.result?.products || []);
+        setExpiredOriginalError(
+          expiredOrigRequest.error
+            ? getErrorMessage(expiredOrigRequest.error, 'Could not load expired original warranties.')
+            : ''
+        );
         setError('');
       })
       .catch((err) => {
@@ -153,6 +161,16 @@ export function RemindersPage() {
         title="Reminders"
         description="Automatically generated from original warranties, extended warranties, coverage gaps, and scheduled maintenance."
       />
+
+      {expiredOriginalError && (
+        <ErrorState
+          title="Some reminders could not be loaded"
+          message={`${expiredOriginalError} Expired original warranty records may be missing; other reminder data is still available.`}
+          retryLabel="Retry loading reminders"
+          onRetry={reload}
+          className="py-5"
+        />
+      )}
 
       <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Reminder categories">
         {FILTER_TABS.map((tab) => {

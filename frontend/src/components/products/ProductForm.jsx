@@ -8,6 +8,7 @@ import { DocumentSlot } from './DocumentSlot';
 import { ExtendedWarrantyFields } from './ExtendedWarrantyFields';
 import {
   DEFAULT_MAX_FILE_SIZE_BYTES,
+  MIN_SUPPORTED_DATE,
   PRODUCT_CATEGORIES,
 } from '../../utils/constants';
 import {
@@ -307,6 +308,7 @@ export function ProductForm({
             label="Purchase Date *"
             name="purchaseDate"
             type="date"
+            min={MIN_SUPPORTED_DATE}
             max={maxDate}
             value={values.purchaseDate}
             onChange={handleChange}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { AuthContext } from './authContext';
-import { setUnauthorizedHandler } from '../services/api';
+import { getErrorMessage, setUnauthorizedHandler } from '../services/api';
 import { fetchProfile, loginUser, registerUser } from '../services/authService';
 import { TOKEN_STORAGE_KEY } from '../utils/constants';
 
@@ -9,17 +9,27 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_STORAGE_KEY));
   const [isInitializing, setIsInitializing] = useState(Boolean(localStorage.getItem(TOKEN_STORAGE_KEY)));
+  const [authRestoreError, setAuthRestoreError] = useState('');
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
   const hasShownExpiryToast = useRef(false);
 
   const clearSession = useCallback(() => {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     setToken(null);
     setUser(null);
+    setAuthRestoreError('');
+  }, []);
+
+  const retryAuthRestore = useCallback(() => {
+    setAuthRestoreError('');
+    setIsInitializing(true);
+    setRestoreAttempt((attempt) => attempt + 1);
   }, []);
 
   const persistSession = useCallback((nextToken, nextUser) => {
     localStorage.setItem(TOKEN_STORAGE_KEY, nextToken);
     hasShownExpiryToast.current = false;
+    setAuthRestoreError('');
     setToken(nextToken);
     setUser(nextUser);
   }, []);
@@ -65,13 +75,15 @@ export function AuthProvider({ children }) {
           setToken(savedToken);
         }
       } catch (error) {
-        // Unauthorized errors are already cleared by the Axios interceptor;
-        // inform users clearly if the backend is temporarily unreachable.
         if (!isCancelled) {
-          if (!error?.response) {
-            toast.error('Unable to reach the server. Please make sure the backend is running.');
+          if (error?.response?.status === 401) {
+            clearSession();
+          } else {
+            setUser(null);
+            setAuthRestoreError(
+              getErrorMessage(error, 'Could not verify your session. Please try again.')
+            );
           }
-          clearSession();
         }
       } finally {
         if (!isCancelled) {
@@ -84,7 +96,7 @@ export function AuthProvider({ children }) {
     return () => {
       isCancelled = true;
     };
-  }, [clearSession]);
+  }, [clearSession, restoreAttempt]);
 
   const login = useCallback(
     async (credentials) => {
@@ -110,12 +122,14 @@ export function AuthProvider({ children }) {
       token,
       isAuthenticated: Boolean(user && token),
       isInitializing,
+      authRestoreError,
       login,
       register,
       logout,
+      retryAuthRestore,
       setUser,
     }),
-    [user, token, isInitializing, login, register, logout]
+    [user, token, isInitializing, authRestoreError, login, register, logout, retryAuthRestore]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

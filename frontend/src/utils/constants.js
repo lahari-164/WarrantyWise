@@ -1,4 +1,6 @@
 export const TOKEN_STORAGE_KEY = 'warrantywise_token';
+export const MIN_SUPPORTED_YEAR = 1900;
+export const MIN_SUPPORTED_DATE = `${MIN_SUPPORTED_YEAR}-01-01`;
 
 // Must stay in sync with backend/utils/validationUtils.js
 export const PRODUCT_CATEGORIES = [

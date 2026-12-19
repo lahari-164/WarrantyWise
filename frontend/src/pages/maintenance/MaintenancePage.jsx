@@ -30,6 +30,9 @@ const STATUS_TABS = [
 
 export function MaintenancePage() {
   const [products, setProducts] = useState([]);
+  const [productsLoading, setProductsLoading] = useState(true);
+  const [productsError, setProductsError] = useState('');
+  const [productsRefreshKey, setProductsRefreshKey] = useState(0);
   const [records, setRecords] = useState([]);
   const [summary, setSummary] = useState(null);
   const [statusTab, setStatusTab] = useState('all');
@@ -51,14 +54,28 @@ export function MaintenancePage() {
     let cancelled = false;
     getProducts({ sort: 'name_asc' })
       .then((res) => {
-        if (!cancelled) setProducts(res.products || []);
+        if (!cancelled) {
+          setProducts(res.products || []);
+          setProductsError('');
+        }
       })
-      .catch(() => {
-        // Non-blocking for reading maintenance list
+      .catch((err) => {
+        if (!cancelled) {
+          setProductsError(getErrorMessage(err, 'Could not load your products.'));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setProductsLoading(false);
       });
     return () => {
       cancelled = true;
     };
+  }, [productsRefreshKey]);
+
+  const retryProducts = useCallback(() => {
+    setProductsError('');
+    setProductsLoading(true);
+    setProductsRefreshKey((key) => key + 1);
   }, []);
 
   useEffect(() => {
@@ -157,13 +174,28 @@ export function MaintenancePage() {
           <Button
             leftIcon={Plus}
             onClick={openAdd}
-            disabled={products.length === 0}
-            title={products.length === 0 ? 'Add a product first to log maintenance' : undefined}
+            disabled={productsLoading || Boolean(productsError) || products.length === 0}
+            title={
+              productsError
+                ? 'Retry loading products before adding maintenance'
+                : productsLoading || products.length === 0
+                  ? 'Add a product first to log maintenance'
+                  : undefined
+            }
           >
             Add Maintenance
           </Button>
         }
       />
+
+      {productsError && (
+        <ErrorState
+          title="Unable to load products"
+          message={productsError}
+          retryLabel="Retry loading products"
+          onRetry={retryProducts}
+        />
+      )}
 
       {/* Summary strip computed by the backend for the active filter */}
       {summary && (
@@ -283,16 +315,28 @@ export function MaintenancePage() {
       ) : records.length === 0 ? (
         <EmptyState
           icon={Wrench}
-          title={hasFilters ? 'No matching maintenance records' : 'No maintenance records yet'}
+          title={
+            hasFilters
+              ? 'No matching maintenance records'
+              : productsError
+                ? 'Product list unavailable'
+                : 'No maintenance records yet'
+          }
           description={
             hasFilters
               ? 'Try changing the status tab or clearing the product filter.'
+              : productsError
+                ? 'Retry loading products to see the available products and add maintenance records.'
               : products.length === 0
               ? 'Add a product first to begin tracking its maintenance and service costs.'
               : 'Record completed services or schedule upcoming maintenance for your products.'
           }
           action={
-            hasFilters ? (
+            productsError && !hasFilters ? (
+              <Button variant="outline" onClick={retryProducts}>
+                Retry loading products
+              </Button>
+            ) : hasFilters ? (
               <Button
                 variant="outline"
                 onClick={() => {

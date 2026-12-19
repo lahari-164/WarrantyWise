@@ -1,4 +1,5 @@
 import { CalendarPlus } from 'lucide-react';
+import { MIN_SUPPORTED_DATE } from '../../utils/constants';
 import { Input } from '../common/Input';
 import { DocumentSlot } from './DocumentSlot';
 import { formatDateOnly, todayDateOnlyUTC } from '../../utils/formatters';
@@ -50,6 +51,7 @@ export function ExtendedWarrantyFields({
           label="Extended Warranty Purchase Date *"
           name="purchaseDate"
           type="date"
+          min={MIN_SUPPORTED_DATE}
           max={maxDate}
           value={values.purchaseDate}
           onChange={onChange}
@@ -76,6 +78,7 @@ export function ExtendedWarrantyFields({
             label="Coverage Start Date *"
             name="coverageStartDate"
             type="date"
+            min={MIN_SUPPORTED_DATE}
             value={values.coverageStartDate}
             onChange={onChange}
             error={errors.coverageStartDate}
@@ -98,6 +101,7 @@ export function ExtendedWarrantyFields({
           label="Coverage End Date *"
           name="coverageEndDate"
           type="date"
+          min={MIN_SUPPORTED_DATE}
           value={values.coverageEndDate}
           onChange={onChange}
           error={errors.coverageEndDate}
