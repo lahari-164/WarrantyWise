@@ -11,7 +11,7 @@ export const CATEGORIES = [
   'Kitchen Appliances',
   'Other',
 ];
-export const DOCUMENT_TYPES = ['invoice', 'warranty'];
+export const DOCUMENT_TYPES = ['invoice', 'warranty', 'extended-warranty'];
 export const MAINTENANCE_STATUSES = ['upcoming', 'completed'];
 export const MAX_WARRANTY_MONTHS = 240;
 

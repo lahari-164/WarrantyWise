@@ -17,6 +17,9 @@ export const WARRANTY_STATUSES = {
   EXPIRING_SOON: 'expiring_soon',
   EXPIRED: 'expired',
   NO_WARRANTY: 'no_warranty',
+  UPCOMING: 'upcoming',
+  GAP: 'gap',
+  NOT_PURCHASED: 'not_purchased',
 };
 
 export const WARRANTY_STATUS_OPTIONS = [
@@ -26,11 +29,31 @@ export const WARRANTY_STATUS_OPTIONS = [
   { value: 'no_warranty', label: 'No Warranty' },
 ];
 
+export const OVERALL_STATUS_OPTIONS = [
+  { value: 'active', label: 'Active' },
+  { value: 'expiring_soon', label: 'Expiring Soon' },
+  { value: 'upcoming', label: 'Upcoming' },
+  { value: 'gap', label: 'Coverage Gap' },
+  { value: 'expired', label: 'Expired' },
+  { value: 'no_warranty', label: 'No Warranty' },
+];
+
+export const EXTENDED_STATUS_OPTIONS = [
+  { value: 'active', label: 'Active' },
+  { value: 'expiring_soon', label: 'Expiring Soon' },
+  { value: 'upcoming', label: 'Upcoming' },
+  { value: 'expired', label: 'Expired' },
+  { value: 'not_purchased', label: 'Not Purchased' },
+];
+
 export const WARRANTY_STATUS_META = {
   active: { label: 'Active', color: '#16805D', badgeVariant: 'success' },
   expiring_soon: { label: 'Expiring Soon', color: '#B7791F', badgeVariant: 'warning' },
   expired: { label: 'Expired', color: '#DC4545', badgeVariant: 'error' },
   no_warranty: { label: 'No Warranty', color: '#94A3B8', badgeVariant: 'neutral' },
+  upcoming: { label: 'Upcoming', color: '#2F6B8F', badgeVariant: 'info' },
+  gap: { label: 'Coverage Gap', color: '#C2410C', badgeVariant: 'error' },
+  not_purchased: { label: 'Not Purchased', color: '#94A3B8', badgeVariant: 'neutral' },
 };
 
 export const PRODUCT_SORT_OPTIONS = [

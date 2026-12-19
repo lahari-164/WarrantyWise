@@ -176,3 +176,59 @@ export function validateMaintenanceForm(values, { requireProduct = true } = {}) 
 
   return errors;
 }
+
+// Mirrors backend/controllers/productController.js buildExtendedWarrantyData rules
+export function validateExtendedWarrantyForm(values) {
+  const errors = {};
+
+  const provider = (values.provider || '').trim();
+  if (!provider) errors.provider = 'Warranty provider is required';
+  else if (provider.length > 100) errors.provider = 'Provider must be at most 100 characters';
+
+  if ((values.planName || '').trim().length > 100) {
+    errors.planName = 'Plan name must be at most 100 characters';
+  }
+
+  if (!values.purchaseDate) {
+    errors.purchaseDate = 'Extended warranty purchase date is required';
+  } else if (!parseDateOnlyUTC(values.purchaseDate)) {
+    errors.purchaseDate = 'Please enter a valid date (YYYY-MM-DD)';
+  } else if (values.purchaseDate > todayDateOnlyUTC()) {
+    errors.purchaseDate = 'Purchase date cannot be in the future';
+  }
+
+  const costRaw =
+    values.cost === null || values.cost === undefined ? '' : String(values.cost).trim();
+  if (costRaw === '') {
+    errors.cost = 'Cost is required (enter 0 if free)';
+  } else {
+    const cost = Number(costRaw);
+    if (!Number.isFinite(cost) || cost < 0 || cost > 1_000_000_000) {
+      errors.cost = 'Enter a valid non-negative cost';
+    }
+  }
+
+  if (!values.coverageStartDate) {
+    errors.coverageStartDate = 'Coverage start date is required';
+  } else if (!parseDateOnlyUTC(values.coverageStartDate)) {
+    errors.coverageStartDate = 'Please enter a valid date (YYYY-MM-DD)';
+  }
+
+  if (!values.coverageEndDate) {
+    errors.coverageEndDate = 'Coverage end date is required';
+  } else if (!parseDateOnlyUTC(values.coverageEndDate)) {
+    errors.coverageEndDate = 'Please enter a valid date (YYYY-MM-DD)';
+  } else if (values.coverageStartDate && values.coverageEndDate < values.coverageStartDate) {
+    errors.coverageEndDate = 'Coverage end date cannot be before the start date';
+  }
+
+  if ((values.policyNumber || '').trim().length > 80) {
+    errors.policyNumber = 'Policy number must be at most 80 characters';
+  }
+
+  if ((values.notes || '').trim().length > 1000) {
+    errors.notes = 'Notes must be at most 1000 characters';
+  }
+
+  return errors;
+}

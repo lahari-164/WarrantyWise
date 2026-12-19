@@ -30,3 +30,13 @@ export async function deleteProduct(id) {
   const { data } = await api.delete(`/products/${id}`);
   return data.data;
 }
+
+export async function upsertExtendedWarranty(productId, payload) {
+  const { data } = await api.put(`/products/${productId}/extended-warranty`, payload);
+  return data.data;
+}
+
+export async function removeExtendedWarranty(productId) {
+  const { data } = await api.delete(`/products/${productId}/extended-warranty`);
+  return data.data;
+}

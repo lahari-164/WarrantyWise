@@ -1,21 +1,27 @@
 import { useMemo, useState } from 'react';
-import { AlertCircle, CalendarCheck, HardDrive } from 'lucide-react';
+import { AlertCircle, CalendarCheck, HardDrive, ShieldPlus, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Input } from '../common/Input';
 import { Select } from '../common/Select';
 import { Button } from '../common/Button';
 import { DocumentSlot } from './DocumentSlot';
+import { ExtendedWarrantyFields } from './ExtendedWarrantyFields';
 import {
   DEFAULT_MAX_FILE_SIZE_BYTES,
   PRODUCT_CATEGORIES,
 } from '../../utils/constants';
 import {
+  addDaysToDateOnly,
   formatDateOnly,
   formatFileSize,
   previewWarrantyExpiry,
   todayDateOnlyUTC,
 } from '../../utils/formatters';
-import { validateDocumentFile, validateProductForm } from '../../utils/validators';
+import {
+  validateDocumentFile,
+  validateExtendedWarrantyForm,
+  validateProductForm,
+} from '../../utils/validators';
 
 const INITIAL_VALUES = {
   productName: '',
@@ -29,9 +35,22 @@ const INITIAL_VALUES = {
   notes: '',
 };
 
+const INITIAL_EXTENDED = {
+  provider: '',
+  planName: '',
+  purchaseDate: '',
+  cost: '0',
+  coverageStartDate: '',
+  coverageEndDate: '',
+  policyNumber: '',
+  notes: '',
+};
+
 export function ProductForm({
   mode = 'add',
   initialValues,
+  initialExtendedWarranty = null,
+  hasSavedExtendedWarranty = false,
   existingDocuments = {},
   storageInfo = null,
   submitLabel,
@@ -42,14 +61,29 @@ export function ProductForm({
   onCancel,
   onReplaceDocument,
   onRequestRemoveDocument,
+  onRequestRemoveExtendedWarranty,
 }) {
   const [values, setValues] = useState(() => ({
     ...INITIAL_VALUES,
     ...initialValues,
   }));
+  const [hasExtended, setHasExtended] = useState(() => Boolean(initialExtendedWarranty));
+  const [extValues, setExtValues] = useState(() => ({
+    ...INITIAL_EXTENDED,
+    ...initialExtendedWarranty,
+  }));
   const [errors, setErrors] = useState({});
-  const [selectedFiles, setSelectedFiles] = useState({ invoice: null, warranty: null });
-  const [fileErrors, setFileErrors] = useState({ invoice: '', warranty: '' });
+  const [extErrors, setExtErrors] = useState({});
+  const [selectedFiles, setSelectedFiles] = useState({
+    invoice: null,
+    warranty: null,
+    'extended-warranty': null,
+  });
+  const [fileErrors, setFileErrors] = useState({
+    invoice: '',
+    warranty: '',
+    'extended-warranty': '',
+  });
 
   const maxFileSizeBytes = storageInfo?.maxFileSizeBytes || DEFAULT_MAX_FILE_SIZE_BYTES;
   const maxDate = useMemo(() => todayDateOnlyUTC(), []);
@@ -59,11 +93,45 @@ export function ProductForm({
     [values.purchaseDate, values.warrantyDuration]
   );
 
+  // Suggested extended start = day after original warranty expires (or purchase date if no original warranty)
+  const suggestedExtendedStart = useMemo(() => {
+    if (expiryPreview?.dateStr) {
+      return addDaysToDateOnly(expiryPreview.dateStr, 1);
+    }
+    return values.purchaseDate || '';
+  }, [expiryPreview, values.purchaseDate]);
+
   const handleChange = (event) => {
     const { name, value } = event.target;
     setValues((prev) => ({ ...prev, [name]: value }));
     if (errors[name]) {
       setErrors((prev) => ({ ...prev, [name]: '' }));
+    }
+  };
+
+  const handleExtChange = (event) => {
+    const { name, value } = event.target;
+    setExtValues((prev) => ({ ...prev, [name]: value }));
+    if (extErrors[name]) {
+      setExtErrors((prev) => ({ ...prev, [name]: '' }));
+    }
+  };
+
+  const handleToggleExtended = (event) => {
+    const checked = event.target.checked;
+    // In Edit mode, removing an already-saved extended warranty requires confirmation dialog
+    if (!checked && hasSavedExtendedWarranty && onRequestRemoveExtendedWarranty) {
+      onRequestRemoveExtendedWarranty();
+      return;
+    }
+    setHasExtended(checked);
+    if (checked && !extValues.coverageStartDate && suggestedExtendedStart) {
+      setExtValues((prev) => ({ ...prev, coverageStartDate: suggestedExtendedStart }));
+    }
+    if (!checked) {
+      setExtErrors({});
+      setSelectedFiles((prev) => ({ ...prev, 'extended-warranty': null }));
+      setFileErrors((prev) => ({ ...prev, 'extended-warranty': '' }));
     }
   };
 
@@ -77,12 +145,9 @@ export function ProductForm({
     // Check remaining storage quota client-side when quota info is available
     if (storageInfo) {
       const replacedSize = existingDocuments[type]?.size || 0;
-      const otherSelectedSize =
-        mode === 'add'
-          ? Object.entries(selectedFiles)
-              .filter(([k, f]) => k !== type && f)
-              .reduce((sum, [, f]) => sum + f.size, 0)
-          : 0;
+      const otherSelectedSize = Object.entries(selectedFiles)
+        .filter(([k, f]) => k !== type && f)
+        .reduce((sum, [, f]) => sum + f.size, 0);
       const projected = storageInfo.usedBytes - replacedSize + otherSelectedSize + file.size;
       if (projected > storageInfo.quotaBytes) {
         setFileErrors((prev) => ({
@@ -95,7 +160,13 @@ export function ProductForm({
 
     setFileErrors((prev) => ({ ...prev, [type]: '' }));
 
-    if (mode === 'edit' && onReplaceDocument) {
+    // In Edit mode, replace immediately only for documents whose parent record already exists on server
+    const canImmediateReplace =
+      mode === 'edit' &&
+      onReplaceDocument &&
+      (type !== 'extended-warranty' || hasSavedExtendedWarranty);
+
+    if (canImmediateReplace) {
       onReplaceDocument(type, file);
     } else {
       setSelectedFiles((prev) => ({ ...prev, [type]: file }));
@@ -105,11 +176,20 @@ export function ProductForm({
   const handleSubmit = (event) => {
     event.preventDefault();
     const validationErrors = validateProductForm(values);
-    if (Object.keys(validationErrors).length > 0) {
+    const nextExtErrors = hasExtended ? validateExtendedWarrantyForm(extValues) : {};
+
+    if (Object.keys(validationErrors).length > 0 || Object.keys(nextExtErrors).length > 0) {
       setErrors(validationErrors);
+      setExtErrors(nextExtErrors);
+      toast.error('Please review the highlighted fields before saving.');
       return;
     }
-    if (fileErrors.invoice || fileErrors.warranty) {
+
+    if (
+      fileErrors.invoice ||
+      fileErrors.warranty ||
+      (hasExtended && fileErrors['extended-warranty'])
+    ) {
       toast.error('Please resolve the document validation error before saving.');
       return;
     }
@@ -125,6 +205,19 @@ export function ProductForm({
       warrantyDuration: Number(values.warrantyDuration),
       notes: values.notes.trim(),
     };
+
+    if (hasExtended) {
+      payload.extendedWarranty = {
+        provider: extValues.provider.trim(),
+        planName: extValues.planName.trim(),
+        purchaseDate: extValues.purchaseDate,
+        cost: Number(extValues.cost),
+        coverageStartDate: extValues.coverageStartDate,
+        coverageEndDate: extValues.coverageEndDate,
+        policyNumber: extValues.policyNumber.trim(),
+        notes: extValues.notes.trim(),
+      };
+    }
 
     onSubmit(payload, selectedFiles);
   };
@@ -200,12 +293,12 @@ export function ProductForm({
         </div>
       </section>
 
-      {/* Section 2: Purchase and Warranty Information */}
+      {/* Section 2: Purchase and Original Warranty Information */}
       <section className="bg-surface border border-border rounded-xl p-5 sm:p-6 shadow-[var(--shadow-card)]">
         <div className="mb-5">
-          <h2 className="text-base font-semibold text-ink">Purchase &amp; Warranty Information</h2>
+          <h2 className="text-base font-semibold text-ink">Purchase &amp; Original Warranty</h2>
           <p className="text-xs text-muted mt-0.5">
-            Enter 0 months if this product does not include a warranty.
+            Enter 0 months if this product does not include a manufacturer warranty.
           </p>
         </div>
 
@@ -247,13 +340,12 @@ export function ProductForm({
           />
         </div>
 
-        {/* Estimated expiry preview matching backend month-end clamping */}
         <div className="mt-4 flex items-start gap-3 rounded-lg bg-mint-pale/60 border border-mint-soft px-4 py-3">
           <CalendarCheck className="h-4 w-4 text-primary shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
           <div className="text-xs leading-relaxed">
-            <span className="font-medium text-ink">Estimated Warranty Expiry: </span>
+            <span className="font-medium text-ink">Estimated Original Warranty Expiry: </span>
             {expiryPreview?.isNoWarranty ? (
-              <span className="text-muted">No warranty (0 months)</span>
+              <span className="text-muted">No manufacturer warranty (0 months)</span>
             ) : expiryPreview?.dateStr ? (
               <span className="font-semibold text-primary">
                 {formatDateOnly(expiryPreview.dateStr)}
@@ -270,7 +362,88 @@ export function ProductForm({
         </div>
       </section>
 
-      {/* Section 3: Documents and Notes */}
+      {/* Section 3: Optional Extended Warranty */}
+      <section className="bg-surface border border-border rounded-xl p-5 sm:p-6 shadow-[var(--shadow-card)]">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="h-9 w-9 rounded-lg bg-mint-pale border border-mint-soft text-primary inline-flex items-center justify-center shrink-0">
+              <ShieldPlus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="text-base font-semibold text-ink">Extended Warranty</h2>
+              <p className="text-xs text-muted mt-0.5">
+                Optional extra coverage purchased from a manufacturer, retailer, or third-party provider.
+              </p>
+            </div>
+          </div>
+
+          {hasSavedExtendedWarranty && onRequestRemoveExtendedWarranty && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              leftIcon={Trash2}
+              disabled={isSubmitting}
+              onClick={onRequestRemoveExtendedWarranty}
+              className="text-error hover:bg-[#FEF2F2] hover:text-error self-start sm:self-auto"
+            >
+              Remove
+            </Button>
+          )}
+        </div>
+
+        <label className="mt-4 inline-flex items-center gap-2.5 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={hasExtended}
+            onChange={handleToggleExtended}
+            disabled={isSubmitting}
+            className="h-4 w-4 rounded border-border accent-primary focus:ring-2 focus:ring-primary/25"
+          />
+          <span className="text-sm font-medium text-ink">
+            Have you purchased an extended warranty?
+          </span>
+        </label>
+
+        {hasExtended && (
+          <div className="mt-5 pt-5 border-t border-border/70">
+            <ExtendedWarrantyFields
+              values={extValues}
+              errors={extErrors}
+              suggestedStartDate={suggestedExtendedStart}
+              disabled={isSubmitting}
+              idPrefix="product-ext"
+              onChange={handleExtChange}
+              onUseSuggestedStart={(dateStr) => {
+                setExtValues((prev) => ({ ...prev, coverageStartDate: dateStr }));
+                if (extErrors.coverageStartDate) {
+                  setExtErrors((prev) => ({ ...prev, coverageStartDate: '' }));
+                }
+              }}
+              showDocumentSlot
+              existingDoc={hasSavedExtendedWarranty ? existingDocuments['extended-warranty'] : null}
+              selectedFile={
+                hasSavedExtendedWarranty ? null : selectedFiles['extended-warranty']
+              }
+              fileError={fileErrors['extended-warranty']}
+              maxFileSizeBytes={maxFileSizeBytes}
+              documentBusy={Boolean(documentBusy['extended-warranty'])}
+              onSelectFile={(file) => handleFileSelect('extended-warranty', file)}
+              onClearSelected={() => {
+                setSelectedFiles((prev) => ({ ...prev, 'extended-warranty': null }));
+                setFileErrors((prev) => ({ ...prev, 'extended-warranty': '' }));
+              }}
+              onRequestRemoveDoc={
+                hasSavedExtendedWarranty && onRequestRemoveDocument
+                  ? () => onRequestRemoveDocument('extended-warranty')
+                  : undefined
+              }
+            />
+          </div>
+        )}
+      </section>
+
+      {/* Section 4: Original Documents and Notes */}
       <section className="bg-surface border border-border rounded-xl p-5 sm:p-6 shadow-[var(--shadow-card)]">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-5">
           <div>
@@ -278,7 +451,7 @@ export function ProductForm({
             <p className="text-xs text-muted mt-0.5">
               {mode === 'edit'
                 ? 'Document changes apply immediately and are kept separate from product field updates.'
-                : 'Optional invoice and warranty certificate uploads (saved right after creating the product).'}
+                : 'Optional invoice and original warranty certificate uploads (saved right after creating the product).'}
             </p>
           </div>
           {storageInfo && (
@@ -310,7 +483,7 @@ export function ProductForm({
           />
 
           <DocumentSlot
-            label="Warranty Certificate"
+            label="Original Warranty Certificate"
             description="Upload the manufacturer warranty card or PDF."
             existingDoc={mode === 'edit' ? existingDocuments.warranty : null}
             selectedFile={mode === 'add' ? selectedFiles.warranty : null}
@@ -343,7 +516,7 @@ export function ProductForm({
             name="notes"
             rows={4}
             maxLength={1000}
-            placeholder="Optional retailer details, extended warranty terms, or reminders..."
+            placeholder="Optional retailer details, claim contacts, or reminders..."
             value={values.notes}
             onChange={handleChange}
             disabled={isSubmitting}
@@ -361,7 +534,6 @@ export function ProductForm({
         </div>
       </section>
 
-      {/* Form Actions */}
       <div className="flex items-center justify-end gap-3 pt-1">
         <Button type="button" variant="outline" onClick={onCancel} disabled={isSubmitting}>
           Cancel

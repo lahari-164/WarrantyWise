@@ -13,6 +13,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShieldOff,
+  ShieldPlus,
   Wrench,
 } from 'lucide-react';
 import {
@@ -266,21 +267,44 @@ export function DashboardPage() {
         })}
       </section>
 
-      {/* Secondary summary: purchase value, completed maintenance cost, storage usage */}
-      <section className="grid grid-cols-1 md:grid-cols-12 gap-4" aria-label="Value and storage summary">
-        <div className="md:col-span-4 bg-surface border border-border rounded-xl p-4 shadow-[var(--shadow-card)] flex items-center gap-3.5">
+      {/* Secondary summary: purchase value, extended warranty, completed maintenance, storage */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" aria-label="Value and storage summary">
+        <div className="bg-surface border border-border rounded-xl p-4 shadow-[var(--shadow-card)] flex items-center gap-3.5">
           <span className="h-10 w-10 rounded-lg bg-mint-pale border border-mint-soft text-primary inline-flex items-center justify-center shrink-0">
             <IndianRupee className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <p className="text-xs font-medium text-muted">Total Purchase Value</p>
+            <p className="text-xs font-medium text-muted">Product Purchase Value</p>
             <p className="text-lg font-semibold text-ink tabular-nums truncate">
               {formatINR(stats.totalPurchaseValue)}
             </p>
           </div>
         </div>
 
-        <div className="md:col-span-4 bg-surface border border-border rounded-xl p-4 shadow-[var(--shadow-card)] flex items-center gap-3.5">
+        <Link
+          to="/warranty-tracker"
+          className="bg-surface border border-border hover:border-[#cbd5d0] rounded-xl p-4 shadow-[var(--shadow-card)] flex items-center gap-3.5 transition-colors"
+        >
+          <span className="h-10 w-10 rounded-lg bg-[#EFF6FF] border border-[#CFE0EC] text-[#2F6B8F] inline-flex items-center justify-center shrink-0">
+            <ShieldPlus className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-muted">Extended Warranties</p>
+            <p className="text-lg font-semibold text-ink tabular-nums truncate">
+              {formatINR(stats.totalExtendedWarrantyExpenses || 0)}
+            </p>
+            <p className="text-[11px] text-muted tabular-nums">
+              {stats.productsWithExtendedWarranty || 0} covered
+              {(stats.expiringExtendedWarranties || 0) > 0
+                ? ` · ${stats.expiringExtendedWarranties} expiring`
+                : (stats.upcomingExtendedWarranties || 0) > 0
+                ? ` · ${stats.upcomingExtendedWarranties} upcoming`
+                : ''}
+            </p>
+          </div>
+        </Link>
+
+        <div className="bg-surface border border-border rounded-xl p-4 shadow-[var(--shadow-card)] flex items-center gap-3.5">
           <span className="h-10 w-10 rounded-lg bg-page border border-border text-ink inline-flex items-center justify-center shrink-0">
             <Wrench className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
           </span>
@@ -292,7 +316,7 @@ export function DashboardPage() {
           </div>
         </div>
 
-        <div className="md:col-span-4 bg-surface border border-border rounded-xl p-4 shadow-[var(--shadow-card)]">
+        <div className="bg-surface border border-border rounded-xl p-4 shadow-[var(--shadow-card)]">
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="inline-flex items-center gap-2 text-xs font-medium text-muted">
               <HardDrive className="h-4 w-4 text-primary" strokeWidth={1.75} aria-hidden="true" />
@@ -590,7 +614,7 @@ export function DashboardPage() {
                         <p className="text-xs text-muted truncate">{product.brand}</p>
                       </div>
                     </div>
-                    <Badge status={product.warrantyStatus} />
+                    <Badge status={product.overallWarrantyStatus || product.warrantyStatus} />
                   </Link>
                 </li>
               ))}
@@ -625,11 +649,14 @@ export function DashboardPage() {
                         {product.productName}
                       </p>
                       <p className="text-xs text-muted">
-                        Expires {formatDateOnly(product.warrantyExpiryDate)}
+                        Expires {formatDateOnly(product.effectiveWarrantyEndDate || product.warrantyExpiryDate)}
                       </p>
                     </div>
                     <Badge variant="warning">
-                      {formatRemainingDays(product.warrantyStatus, product.remainingDays)}
+                      {formatRemainingDays(
+                        product.overallWarrantyStatus || product.warrantyStatus,
+                        product.overallRemainingDays ?? product.remainingDays
+                      )}
                     </Badge>
                   </Link>
                 </li>

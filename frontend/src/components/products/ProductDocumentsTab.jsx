@@ -6,6 +6,7 @@ import {
   FileCheck2,
   FileText,
   RefreshCw,
+  ShieldPlus,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -32,18 +33,37 @@ const DOC_TYPES = [
     label: 'Invoice / Bill',
     description: 'Purchase receipt or invoice used to verify warranty claims.',
     icon: FileText,
-    field: 'invoiceDocument',
+    getDoc: (product) => product.invoiceDocument || null,
+    applyDoc: (product, doc) => ({ ...product, invoiceDocument: doc }),
   },
   {
     type: 'warranty',
-    label: 'Warranty Certificate',
+    label: 'Original Warranty Certificate',
     description: 'Manufacturer warranty card or coverage document.',
     icon: FileCheck2,
-    field: 'warrantyDocument',
+    getDoc: (product) => product.warrantyDocument || null,
+    applyDoc: (product, doc) => ({ ...product, warrantyDocument: doc }),
+  },
+  {
+    type: 'extended-warranty',
+    label: 'Extended Warranty Certificate',
+    description: 'Certificate or policy for your separately purchased extended coverage.',
+    icon: ShieldPlus,
+    requiresExtendedWarranty: true,
+    getDoc: (product) => product.extendedWarranty?.document || null,
+    applyDoc: (product, doc) =>
+      product.extendedWarranty
+        ? { ...product, extendedWarranty: { ...product.extendedWarranty, document: doc } }
+        : product,
   },
 ];
 
-export function ProductDocumentsTab({ product, storageInfo, onProductChange }) {
+export function ProductDocumentsTab({
+  product,
+  storageInfo,
+  onProductChange,
+  onAddExtendedWarranty,
+}) {
   const inputRefs = useRef({});
   const [busyState, setBusyState] = useState({});
   const [uploadProgress, setUploadProgress] = useState({});
@@ -79,7 +99,7 @@ export function ProductDocumentsTab({ product, storageInfo, onProductChange }) {
       return;
     }
 
-    const oldDoc = product[item.field];
+    const oldDoc = item.getDoc(product);
     if (storageInfo) {
       const projected = storageInfo.usedBytes - (oldDoc?.size || 0) + file.size;
       if (projected > storageInfo.quotaBytes) {
@@ -101,10 +121,7 @@ export function ProductDocumentsTab({ product, storageInfo, onProductChange }) {
         oldDoc ? `${item.label} replaced successfully.` : `${item.label} uploaded successfully.`
       );
       if (onProductChange) {
-        onProductChange(
-          { ...product, [item.field]: result.document },
-          result.storage || storageInfo
-        );
+        onProductChange(item.applyDoc(product, result.document), result.storage || storageInfo);
       }
     } catch (error) {
       toast.error(getErrorMessage(error, `Could not upload ${item.label.toLowerCase()}.`));
@@ -122,7 +139,7 @@ export function ProductDocumentsTab({ product, storageInfo, onProductChange }) {
       toast.success(`${docToDelete.label} deleted successfully.`);
       if (onProductChange) {
         onProductChange(
-          { ...product, [docToDelete.field]: null },
+          docToDelete.applyDoc(product, null),
           result.storage || storageInfo
         );
       }
@@ -181,13 +198,14 @@ export function ProductDocumentsTab({ product, storageInfo, onProductChange }) {
         </Link>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {DOC_TYPES.map((item) => {
           const Icon = item.icon;
-          const doc = product[item.field];
+          const doc = item.getDoc(product);
           const action = busyState[item.type];
           const progress = uploadProgress[item.type];
           const isBusy = Boolean(action);
+          const missingExt = item.requiresExtendedWarranty && !product.extendedWarranty;
 
           return (
             <section
@@ -201,7 +219,7 @@ export function ProductDocumentsTab({ product, storageInfo, onProductChange }) {
                 type="file"
                 accept={ALLOWED_DOCUMENT_ACCEPT}
                 className="sr-only"
-                disabled={isBusy}
+                disabled={isBusy || missingExt}
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   if (file) handleUpload(item, file);
@@ -234,16 +252,29 @@ export function ProductDocumentsTab({ product, storageInfo, onProductChange }) {
                 </div>
               )}
 
-              {doc ? (
+              {missingExt ? (
+                <div className="rounded-lg border border-dashed border-border bg-page/50 px-4 py-5 text-center space-y-2.5">
+                  <p className="text-xs text-muted">
+                    Add extended warranty details first to upload its certificate.
+                  </p>
+                  {onAddExtendedWarranty && (
+                    <Button variant="outline" size="sm" onClick={onAddExtendedWarranty}>
+                      Add Extended Warranty
+                    </Button>
+                  )}
+                </div>
+              ) : doc ? (
                 <div className="space-y-3">
                   <div className="rounded-lg bg-page border border-border/80 px-3.5 py-2.5">
-                    <p className="text-xs font-medium text-ink truncate">{doc.fileName}</p>
+                    <p className="text-xs font-medium text-ink truncate" title={doc.fileName}>
+                      {doc.fileName}
+                    </p>
                     <p className="text-[11px] text-muted mt-0.5 tabular-nums">
                       {doc.contentType === 'application/pdf' ? 'PDF' : doc.contentType.replace('image/', '').toUpperCase()}{' '}
-                      · {formatFileSize(doc.size)} · Uploaded {formatDateOnly(doc.uploadedAt)}
+                      · {formatFileSize(doc.size)} · {formatDateOnly(doc.uploadedAt)}
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <Button
                       variant="secondary"
                       size="sm"

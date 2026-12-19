@@ -9,6 +9,7 @@ import {
   Plus,
   Search,
   SearchX,
+  ShieldPlus,
   Trash2,
   X,
 } from 'lucide-react';
@@ -26,9 +27,9 @@ import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { deleteProduct, getProducts } from '../../services/productService';
 import { getErrorMessage } from '../../services/api';
 import {
+  OVERALL_STATUS_OPTIONS,
   PRODUCT_CATEGORIES,
   PRODUCT_SORT_OPTIONS,
-  WARRANTY_STATUS_OPTIONS,
 } from '../../utils/constants';
 import {
   formatDateOnly,
@@ -36,29 +37,38 @@ import {
   formatRemainingDays,
 } from '../../utils/formatters';
 
-function DocumentAvailability({ invoice, warranty }) {
-  if (!invoice && !warranty) {
+function DocumentAvailability({ invoice, warranty, extendedCert }) {
+  if (!invoice && !warranty && !extendedCert) {
     return <span className="text-xs text-muted">None</span>;
   }
 
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex flex-wrap items-center gap-1">
       {invoice && (
         <span
           title={`Invoice: ${invoice.fileName}`}
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-mint-pale text-primary border border-mint-soft text-[11px] font-medium"
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-mint-pale text-primary border border-mint-soft text-[11px] font-medium"
         >
           <FileText className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
-          Invoice
+          Inv
         </span>
       )}
       {warranty && (
         <span
-          title={`Warranty: ${warranty.fileName}`}
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-page text-ink border border-border text-[11px] font-medium"
+          title={`Original Warranty: ${warranty.fileName}`}
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-page text-ink border border-border text-[11px] font-medium"
         >
           <FileCheck2 className="h-3 w-3 text-primary" strokeWidth={1.75} aria-hidden="true" />
-          Warranty
+          Orig
+        </span>
+      )}
+      {extendedCert && (
+        <span
+          title={`Extended Warranty: ${extendedCert.fileName}`}
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#EFF6FF] text-[#2F6B8F] border border-[#CFE0EC] text-[11px] font-medium"
+        >
+          <ShieldPlus className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
+          Ext
         </span>
       )}
     </div>
@@ -70,7 +80,8 @@ export function ProductsPage() {
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [category, setCategory] = useState('');
-  const [warrantyStatus, setWarrantyStatus] = useState('');
+  const [overallStatus, setOverallStatus] = useState('');
+  const [hasExtendedFilter, setHasExtendedFilter] = useState('');
   const [sort, setSort] = useState('newest');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -78,7 +89,6 @@ export function ProductsPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
 
-  // Debounce server-side search query so typing does not fire a request on every keystroke
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchInput.trim());
@@ -86,7 +96,9 @@ export function ProductsPage() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  const hasActiveFilters = Boolean(debouncedSearch || category || warrantyStatus || sort !== 'newest');
+  const hasActiveFilters = Boolean(
+    debouncedSearch || category || overallStatus || hasExtendedFilter || sort !== 'newest'
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -94,7 +106,8 @@ export function ProductsPage() {
     getProducts({
       search: debouncedSearch,
       category,
-      warrantyStatus,
+      overallStatus,
+      hasExtendedWarranty: hasExtendedFilter,
       sort,
     })
       .then((result) => {
@@ -115,7 +128,7 @@ export function ProductsPage() {
     return () => {
       cancelled = true;
     };
-  }, [debouncedSearch, category, warrantyStatus, sort, refreshKey]);
+  }, [debouncedSearch, category, overallStatus, hasExtendedFilter, sort, refreshKey]);
 
   const reloadProducts = useCallback(() => {
     setLoading(true);
@@ -128,7 +141,8 @@ export function ProductsPage() {
     setSearchInput('');
     setDebouncedSearch('');
     setCategory('');
-    setWarrantyStatus('');
+    setOverallStatus('');
+    setHasExtendedFilter('');
     setSort('newest');
   };
 
@@ -160,7 +174,7 @@ export function ProductsPage() {
     <div className="space-y-5">
       <PageHeader
         title="My Products"
-        description="Manage your registered products, warranty coverage, and attached documents."
+        description="Manage your registered products, overall warranty coverage, and attached documents."
         actions={
           <Link to="/products/new">
             <Button leftIcon={Plus}>Add Product</Button>
@@ -174,20 +188,23 @@ export function ProductsPage() {
         className="bg-surface border border-border rounded-xl p-4 shadow-[var(--shadow-card)]"
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
-          <div className="lg:col-span-4">
+          <div className="lg:col-span-3">
             <Input
               aria-label="Search products"
-              placeholder="Search by product name or brand..."
+              placeholder="Search name or brand..."
               icon={Search}
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
             />
           </div>
 
-          <div className="lg:col-span-3">
+          <div className="lg:col-span-2">
             <Select
               aria-label="Filter by category"
-              options={[{ value: '', label: 'All Categories' }, ...PRODUCT_CATEGORIES.map((c) => ({ value: c, label: c }))]}
+              options={[
+                { value: '', label: 'All Categories' },
+                ...PRODUCT_CATEGORIES.map((c) => ({ value: c, label: c })),
+              ]}
               value={category}
               onChange={(e) => setCategory(e.target.value)}
             />
@@ -195,10 +212,23 @@ export function ProductsPage() {
 
           <div className="lg:col-span-2">
             <Select
-              aria-label="Filter by warranty status"
-              options={[{ value: '', label: 'All Statuses' }, ...WARRANTY_STATUS_OPTIONS]}
-              value={warrantyStatus}
-              onChange={(e) => setWarrantyStatus(e.target.value)}
+              aria-label="Filter by overall coverage status"
+              options={[{ value: '', label: 'All Coverage' }, ...OVERALL_STATUS_OPTIONS]}
+              value={overallStatus}
+              onChange={(e) => setOverallStatus(e.target.value)}
+            />
+          </div>
+
+          <div className="lg:col-span-2">
+            <Select
+              aria-label="Filter by extended warranty"
+              options={[
+                { value: '', label: 'All Warranties' },
+                { value: 'true', label: 'With Extended' },
+                { value: 'false', label: 'Original Only' },
+              ]}
+              value={hasExtendedFilter}
+              onChange={(e) => setHasExtendedFilter(e.target.value)}
             />
           </div>
 
@@ -225,7 +255,6 @@ export function ProductsPage() {
         </div>
       </section>
 
-      {/* States */}
       {loading ? (
         <div className="bg-surface border border-border rounded-xl py-16 flex flex-col items-center justify-center">
           <Spinner size="lg" />
@@ -266,7 +295,6 @@ export function ProductsPage() {
             </p>
           </div>
 
-          {/* Desktop / tablet table */}
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
@@ -276,171 +304,199 @@ export function ProductsPage() {
                   <th className="py-3 px-3">Model</th>
                   <th className="py-3 px-3">Purchased</th>
                   <th className="py-3 px-3 text-right">Price</th>
-                  <th className="py-3 px-3">Expiry</th>
-                  <th className="py-3 px-3">Status</th>
+                  <th className="py-3 px-3">Coverage Ends</th>
+                  <th className="py-3 px-3">Overall Status</th>
                   <th className="py-3 px-3">Docs</th>
                   <th className="py-3 pl-3 pr-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/70 text-sm">
-                {products.map((product) => (
-                  <tr
-                    key={product._id}
-                    className="hover:bg-page/50 transition-colors"
-                  >
-                    <td className="py-3.5 pl-4 pr-3 min-w-[210px]">
-                      <Link
-                        to={`/products/${product._id}`}
-                        className="flex items-center gap-3 group"
-                      >
-                        <CategoryIcon category={product.category} size="sm" />
-                        <div className="min-w-0">
-                          <p className="font-medium text-ink group-hover:text-primary transition-colors truncate max-w-[200px]">
-                            {product.productName}
-                          </p>
-                          <p className="text-xs text-muted truncate max-w-[200px]">
-                            {product.brand}
-                          </p>
-                        </div>
-                      </Link>
-                    </td>
-                    <td className="py-3.5 px-3 text-xs text-muted whitespace-nowrap">
-                      {product.category}
-                    </td>
-                    <td className="py-3.5 px-3 text-xs text-muted whitespace-nowrap">
-                      {product.modelNumber || '—'}
-                    </td>
-                    <td className="py-3.5 px-3 text-xs text-ink whitespace-nowrap tabular-nums">
-                      {formatDateOnly(product.purchaseDate)}
-                    </td>
-                    <td className="py-3.5 px-3 text-xs font-medium text-ink text-right whitespace-nowrap tabular-nums">
-                      {formatINR(product.purchasePrice)}
-                    </td>
-                    <td className="py-3.5 px-3 whitespace-nowrap">
-                      <p className="text-xs text-ink tabular-nums">
-                        {formatDateOnly(product.warrantyExpiryDate)}
-                      </p>
-                      <p className="text-[11px] text-muted">
-                        {formatRemainingDays(product.warrantyStatus, product.remainingDays)}
-                      </p>
-                    </td>
-                    <td className="py-3.5 px-3 whitespace-nowrap">
-                      <Badge status={product.warrantyStatus} />
-                    </td>
-                    <td className="py-3.5 px-3 whitespace-nowrap">
-                      <DocumentAvailability
-                        invoice={product.invoiceDocument}
-                        warranty={product.warrantyDocument}
-                      />
-                    </td>
-                    <td className="py-3.5 pl-3 pr-4 whitespace-nowrap text-right">
-                      <div className="inline-flex items-center gap-1">
+                {products.map((product) => {
+                  const status = product.overallWarrantyStatus || product.warrantyStatus;
+                  const effectiveEnd = product.effectiveWarrantyEndDate || product.warrantyExpiryDate;
+                  const remaining =
+                    product.overallRemainingDays !== undefined
+                      ? product.overallRemainingDays
+                      : product.remainingDays;
+
+                  return (
+                    <tr key={product._id} className="hover:bg-page/50 transition-colors">
+                      <td className="py-3.5 pl-4 pr-3 min-w-[210px]">
                         <Link
                           to={`/products/${product._id}`}
-                          aria-label={`View ${product.productName}`}
-                          title="View Details"
-                          className="p-1.5 rounded-lg text-muted hover:text-primary hover:bg-mint-pale transition-colors"
+                          className="flex items-center gap-3 group"
                         >
-                          <Eye className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                          <CategoryIcon category={product.category} size="sm" />
+                          <div className="min-w-0">
+                            <p className="font-medium text-ink group-hover:text-primary transition-colors truncate max-w-[200px]">
+                              {product.productName}
+                            </p>
+                            <p className="text-xs text-muted truncate max-w-[200px]">
+                              {product.brand}
+                              {product.extendedWarranty && (
+                                <span className="ml-1.5 text-[11px] font-medium text-[#2F6B8F]">
+                                  · +Ext
+                                </span>
+                              )}
+                            </p>
+                          </div>
                         </Link>
-                        <Link
-                          to={`/products/${product._id}/edit`}
-                          aria-label={`Edit ${product.productName}`}
-                          title="Edit Product"
-                          className="p-1.5 rounded-lg text-muted hover:text-ink hover:bg-page transition-colors"
-                        >
-                          <Pencil className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                        </Link>
-                        <button
-                          type="button"
-                          onClick={() => setProductToDelete(product)}
-                          aria-label={`Delete ${product.productName}`}
-                          title="Delete Product"
-                          className="p-1.5 rounded-lg text-muted hover:text-error hover:bg-[#FEF2F2] transition-colors"
-                        >
-                          <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="py-3.5 px-3 text-xs text-muted whitespace-nowrap">
+                        {product.category}
+                      </td>
+                      <td className="py-3.5 px-3 text-xs text-muted whitespace-nowrap">
+                        {product.modelNumber || '—'}
+                      </td>
+                      <td className="py-3.5 px-3 text-xs text-ink whitespace-nowrap tabular-nums">
+                        {formatDateOnly(product.purchaseDate)}
+                      </td>
+                      <td className="py-3.5 px-3 text-xs font-medium text-ink text-right whitespace-nowrap tabular-nums">
+                        {formatINR(product.purchasePrice)}
+                      </td>
+                      <td className="py-3.5 px-3 whitespace-nowrap">
+                        <p className="text-xs text-ink tabular-nums">
+                          {formatDateOnly(effectiveEnd)}
+                        </p>
+                        <p className="text-[11px] text-muted">
+                          {formatRemainingDays(
+                            status,
+                            remaining,
+                            product.extendedWarranty?.daysUntilStart
+                          )}
+                        </p>
+                      </td>
+                      <td className="py-3.5 px-3 whitespace-nowrap">
+                        <Badge status={status} />
+                      </td>
+                      <td className="py-3.5 px-3 whitespace-nowrap">
+                        <DocumentAvailability
+                          invoice={product.invoiceDocument}
+                          warranty={product.warrantyDocument}
+                          extendedCert={product.extendedWarranty?.document}
+                        />
+                      </td>
+                      <td className="py-3.5 pl-3 pr-4 whitespace-nowrap text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <Link
+                            to={`/products/${product._id}`}
+                            aria-label={`View ${product.productName}`}
+                            title="View Details"
+                            className="p-1.5 rounded-lg text-muted hover:text-primary hover:bg-mint-pale transition-colors"
+                          >
+                            <Eye className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                          </Link>
+                          <Link
+                            to={`/products/${product._id}/edit`}
+                            aria-label={`Edit ${product.productName}`}
+                            title="Edit Product"
+                            className="p-1.5 rounded-lg text-muted hover:text-ink hover:bg-page transition-colors"
+                          >
+                            <Pencil className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => setProductToDelete(product)}
+                            aria-label={`Delete ${product.productName}`}
+                            title="Delete Product"
+                            className="p-1.5 rounded-lg text-muted hover:text-error hover:bg-[#FEF2F2] transition-colors"
+                          >
+                            <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
 
-          {/* Mobile card list */}
           <ul className="md:hidden divide-y divide-border/70">
-            {products.map((product) => (
-              <li key={product._id} className="p-4 space-y-3">
-                <div className="flex items-start justify-between gap-3">
-                  <Link
-                    to={`/products/${product._id}`}
-                    className="flex items-center gap-3 min-w-0"
-                  >
-                    <CategoryIcon category={product.category} size="md" />
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-ink truncate">
-                        {product.productName}
-                      </p>
-                      <p className="text-xs text-muted truncate">
-                        {product.brand} · {product.category}
-                      </p>
-                    </div>
-                  </Link>
-                  <Badge status={product.warrantyStatus} />
-                </div>
+            {products.map((product) => {
+              const status = product.overallWarrantyStatus || product.warrantyStatus;
+              const effectiveEnd = product.effectiveWarrantyEndDate || product.warrantyExpiryDate;
+              const remaining =
+                product.overallRemainingDays !== undefined
+                  ? product.overallRemainingDays
+                  : product.remainingDays;
 
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div>
-                    <span className="text-muted">Purchased: </span>
-                    <span className="text-ink tabular-nums">{formatDateOnly(product.purchaseDate)}</span>
-                  </div>
-                  <div>
-                    <span className="text-muted">Price: </span>
-                    <span className="font-medium text-ink tabular-nums">{formatINR(product.purchasePrice)}</span>
-                  </div>
-                  <div>
-                    <span className="text-muted">Expires: </span>
-                    <span className="text-ink tabular-nums">{formatDateOnly(product.warrantyExpiryDate)}</span>
-                  </div>
-                  <div>
-                    <span className="text-muted">Remaining: </span>
-                    <span className="text-ink">{formatRemainingDays(product.warrantyStatus, product.remainingDays)}</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <DocumentAvailability
-                    invoice={product.invoiceDocument}
-                    warranty={product.warrantyDocument}
-                  />
-                  <div className="inline-flex items-center gap-1">
+              return (
+                <li key={product._id} className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
                     <Link
                       to={`/products/${product._id}`}
-                      aria-label={`View ${product.productName}`}
-                      className="p-1.5 rounded-lg text-muted hover:text-primary hover:bg-mint-pale"
+                      className="flex items-center gap-3 min-w-0"
                     >
-                      <Eye className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                      <CategoryIcon category={product.category} size="md" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-ink truncate">
+                          {product.productName}
+                        </p>
+                        <p className="text-xs text-muted truncate">
+                          {product.brand} · {product.category}
+                          {product.extendedWarranty ? ' · +Ext' : ''}
+                        </p>
+                      </div>
                     </Link>
-                    <Link
-                      to={`/products/${product._id}/edit`}
-                      aria-label={`Edit ${product.productName}`}
-                      className="p-1.5 rounded-lg text-muted hover:text-ink hover:bg-page"
-                    >
-                      <Pencil className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => setProductToDelete(product)}
-                      aria-label={`Delete ${product.productName}`}
-                      className="p-1.5 rounded-lg text-muted hover:text-error hover:bg-[#FEF2F2]"
-                    >
-                      <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                    </button>
+                    <Badge status={status} />
                   </div>
-                </div>
-              </li>
-            ))}
+
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <span className="text-muted">Purchased: </span>
+                      <span className="text-ink tabular-nums">{formatDateOnly(product.purchaseDate)}</span>
+                    </div>
+                    <div>
+                      <span className="text-muted">Price: </span>
+                      <span className="font-medium text-ink tabular-nums">{formatINR(product.purchasePrice)}</span>
+                    </div>
+                    <div>
+                      <span className="text-muted">Coverage Ends: </span>
+                      <span className="text-ink tabular-nums">{formatDateOnly(effectiveEnd)}</span>
+                    </div>
+                    <div>
+                      <span className="text-muted">Remaining: </span>
+                      <span className="text-ink">
+                        {formatRemainingDays(status, remaining, product.extendedWarranty?.daysUntilStart)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <DocumentAvailability
+                      invoice={product.invoiceDocument}
+                      warranty={product.warrantyDocument}
+                      extendedCert={product.extendedWarranty?.document}
+                    />
+                    <div className="inline-flex items-center gap-1">
+                      <Link
+                        to={`/products/${product._id}`}
+                        aria-label={`View ${product.productName}`}
+                        className="p-1.5 rounded-lg text-muted hover:text-primary hover:bg-mint-pale"
+                      >
+                        <Eye className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                      </Link>
+                      <Link
+                        to={`/products/${product._id}/edit`}
+                        aria-label={`Edit ${product.productName}`}
+                        className="p-1.5 rounded-lg text-muted hover:text-ink hover:bg-page"
+                      >
+                        <Pencil className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => setProductToDelete(product)}
+                        aria-label={`Delete ${product.productName}`}
+                        className="p-1.5 rounded-lg text-muted hover:text-error hover:bg-[#FEF2F2]"
+                      >
+                        <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
@@ -448,7 +504,7 @@ export function ProductsPage() {
       <ConfirmDialog
         isOpen={Boolean(productToDelete)}
         title={`Delete ${productToDelete?.productName || 'product'}?`}
-        description="Deleting this product will also permanently remove all associated maintenance records and uploaded documents (invoice and warranty certificate) from storage. This action cannot be undone."
+        description="Deleting this product will also permanently remove all associated maintenance records and uploaded documents (invoice, original warranty certificate, and extended warranty certificate) from storage. This action cannot be undone."
         confirmLabel="Delete Product"
         cancelLabel="Cancel"
         variant="danger"

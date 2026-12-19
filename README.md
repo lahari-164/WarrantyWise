@@ -2,22 +2,25 @@
 
 **Smart Product Warranty & Maintenance Management System**
 
-WarrantyWise is a full-stack MERN application built to help individuals keep track of purchased products, warranty expiration dates, invoices and warranty certificates, maintenance records, and ownership expenses in one clean workspace.
+WarrantyWise is a full-stack MERN application built to help individuals track purchased products, original manufacturer warranties, optional extended warranties, invoices and certificates, maintenance records, and ownership expenses in one clean workspace.
 
 ## Problem Statement
 
-People frequently misplace paper invoices and warranty cards, forget when product warranties expire, lose track of past repair costs, and miss scheduled maintenance intervals. WarrantyWise centralizes product ownership records, automates UTC-safe warranty calculations, stores documents securely in MongoDB GridFS, and highlights upcoming expirations and service tasks.
+People frequently misplace paper invoices and warranty cards, forget when manufacturer or extended warranties expire, miss coverage gaps between policies, lose track of past repair costs, and miss scheduled maintenance. WarrantyWise centralizes ownership records, automates UTC-safe warranty calculations (including extended coverage overlaps and gaps), stores documents securely in MongoDB GridFS, and highlights actionable reminders.
 
 ## Main Features
 
 - **Authentication & Account Management**: Registration, login, client-side logout, profile editing (`name`, `email`), and password change using JWT (`HS256`) and `bcryptjs`.
-- **Interactive Dashboard**: Personalized welcome, warranty KPI counts (`Total`, `Active`, `Expiring Soon`, `Expired`, `No Warranty`), purchase value, completed maintenance expenses, document storage usage, Recharts analytics (warranty donut chart, 6-month maintenance bar chart, category distribution), Needs Your Attention panel, recently added products, upcoming expirations, and upcoming/overdue maintenance.
-- **Product Management (CRUD)**: Add, view, edit, and delete products with server-side search, category/status filtering, and sorting. Supports `0`-month (no warranty) products and cascading deletion of related maintenance records and GridFS documents.
-- **Warranty Tracker**: Status tabs (`All`, `Active`, `Expiring Soon`, `Expired`, `No Warranty`) with live counts, search, expiry sorting, and UTC month-end expiry calculations (`<= 30 days` = Expiring Soon).
-- **Document Management (GridFS)**: Upload, inline preview (PDF/JPG/PNG), authenticated download, replace, and delete purchase invoices and warranty certificates with upload progress, per-file size limit (`2 MB` default), and per-user storage quota (`20 MB` default).
+- **Interactive Dashboard**: Personalized welcome, overall warranty KPI counts (`Total`, `Active`, `Expiring Soon`, `Expired`, `No Warranty` — counted once per product without double-counting), purchase value, extended warranty expenses and coverage count, completed maintenance expenses, document storage usage, Recharts analytics (warranty donut chart including `Upcoming` / `Coverage Gap` when present, 6-month maintenance bar chart, category distribution), Needs Your Attention reminders, recently added products, upcoming expirations, and upcoming/overdue maintenance.
+- **Product Management (CRUD)**: Add, view, edit, and delete products with server-side search, category/overall coverage/extended warranty filtering, and sorting. Supports `0`-month (no warranty) products and cascading deletion of related maintenance records and all three GridFS document types.
+- **Extended Warranty Management**: Optional single extended warranty per product (`provider`, `planName`, `purchaseDate`, `cost` with `0` allowed, `coverageStartDate`, `coverageEndDate`, `policyNumber`, `notes`, and optional certificate). Independent dynamic statuses (`Not Purchased`, `Upcoming`, `Active`, `Expiring Soon`, `Expired`) and smart overall coverage calculation covering continuous, overlapping, extended-only, and gap scenarios.
+- **Warranty Tracker**: Displays original warranty status, extended warranty status, overall coverage status, effective expiry, remaining days, and coverage gap warnings across tabs (`All`, `Active`, `Expiring Soon`, `Upcoming`, `Coverage Gap`, `Expired`, `No Warranty`) plus extended warranty filtering.
+- **Document Management (GridFS)**: Upload, inline preview (PDF/JPG/PNG), authenticated download, replace, and delete three document types — **Purchase Invoice**, **Original Warranty Certificate**, and **Extended Warranty Certificate** — with upload progress, `2 MB` per-file limit, and `20 MB` shared per-user quota.
 - **Maintenance & Service History**: Add, edit, and delete `upcoming` and `completed` maintenance records, track overdue services and optional follow-up dates (`nextServiceDate`), filter by product/status/overdue, and view product-specific history inside Product Details.
-- **Expenses & Reports**: Overall expenses (`purchase value + completed maintenance`), Recharts breakdown donut and 6-month trend charts, product-wise expense table, and completed maintenance expense history formatted in INR (`₹`).
-- **Reminders**: On-the-fly reminders generated by the backend dashboard API for expiring warranties, overdue maintenance, and maintenance due within 7 days, alongside a dedicated list of expired warranties.
+- **Expenses & Reports**:
+  `Overall Expenses = Product Purchase Value + Extended Warranty Expenses + Completed Maintenance Expenses`.
+  Includes 4 KPI cards, 3-slice Recharts breakdown donut chart, 6-month maintenance trend bar chart, product-wise expense table (with `Ext. Warranty` column), and completed maintenance expense history in INR (`₹`).
+- **Reminders**: On-the-fly reminders generated by `GET /api/dashboard` for original warranty expirations (suppressed when uninterrupted extended coverage continues past them), extended warranties starting soon/expiring soon, active or upcoming coverage gaps, overdue maintenance, and maintenance due within 7 days — plus dedicated expired original and expired extended warranty lists.
 
 ## Technology Stack
 
@@ -50,8 +53,8 @@ _Warranty-Wise/
 │   ├── config/          # env validation, MongoDB connection, GridFS bucket
 │   ├── controllers/     # auth, product, document, maintenance, dashboard
 │   ├── middleware/      # JWT protect, error handler, rate limiters, multer upload
-│   ├── models/          # User, Product, Maintenance schemas
-│   ├── routes/          # Express route definitions mounted under /api/*
+│   ├── models/          # User, Product (with optional extendedWarranty), Maintenance
+│   ├── routes/          # Express routes mounted under /api/*
 │   ├── services/        # GridFS upload/stream/delete + magic-byte validation
 │   ├── utils/           # AppError, JWT generator, validation & UTC warranty helpers
 │   ├── .env.example
@@ -76,9 +79,26 @@ _Warranty-Wise/
 ## Database Collections & Relationships
 
 - **`users`**: `name`, unique lowercase `email`, `password` (`select: false` bcrypt hash), timestamps.
-- **`products`**: `userId` → `users._id`, product info (`productName`, `brand`, `category`, `modelNumber`, `serialNumber`), purchase/warranty (`purchaseDate`, `purchasePrice`, `warrantyDuration`, server-computed `warrantyExpiryDate`), embedded `invoiceDocument` / `warrantyDocument` metadata (`fileId`, `fileName`, `contentType`, `size`, `uploadedAt`), `notes`, timestamps.
+- **`products`**:
+  - `userId` → `users._id`
+  - Core info: `productName`, `brand`, `category`, `modelNumber`, `serialNumber`, `notes`
+  - Original warranty: `purchaseDate`, `purchasePrice`, `warrantyDuration`, server-computed `warrantyExpiryDate`
+  - Documents: embedded `invoiceDocument`, `warrantyDocument` (`fileId`, `fileName`, `contentType`, `size`, `uploadedAt`)
+  - Optional embedded `extendedWarranty` (default `null` for backward compatibility): `provider`, `planName`, `purchaseDate`, `cost`, `coverageStartDate`, `coverageEndDate`, `policyNumber`, `notes`, embedded `document` (same GridFS metadata schema). Dynamic statuses are never persisted.
 - **`maintenances`**: `userId` → `users._id`, `productId` → `products._id`, `serviceDate`, `serviceCost`, `description`, `nextServiceDate`, `status` (`upcoming` | `completed`), timestamps.
-- **`documents.files` / `documents.chunks`**: GridFS binary storage for uploaded invoice and warranty files.
+- **`documents.files` / `documents.chunks`**: GridFS binary storage for invoices, original warranty certificates, and extended warranty certificates.
+
+## Warranty Calculation Logic
+
+All calculations operate on UTC calendar dates (`YYYY-MM-DD` at UTC midnight) with a 30-day expiring-soon threshold:
+
+- **Original warranty**: `warrantyDuration === 0` → `no_warranty`; otherwise month-end clamped (`Jan 31 + 1 month = Feb 28/29`). Status: `active`, `expiring_soon`, `expired`, or `no_warranty`.
+- **Extended warranty**: independent status computed from `coverageStartDate` and `coverageEndDate`: `not_purchased`, `upcoming`, `active`, `expiring_soon`, or `expired`.
+- **Overall product coverage** (`getOverallCoverageInfo`):
+  - **No extended warranty**: retains exact original warranty behavior.
+  - **Extended warranty only** (`duration === 0`): follows extended warranty dates and status.
+  - **Continuous (adjacent day) or overlapping**: intervals are merged into one uninterrupted span (`effectiveWarrantyEndDate` = merged end); product stays `active`/`expiring_soon` without false gaps or misleading original-expiry reminders.
+  - **Coverage gap**: if `secondStart > firstEnd + 1 day`, intervals are NOT merged. During the first period, uninterrupted end stops at `firstEnd`; during the gap, `overallWarrantyStatus` is `gap` (not falsely marked covered) with `coverageGapDays` and `nextCoverageStartDate`; during the second period, status reflects the second span.
 
 ## Prerequisites
 
@@ -88,32 +108,19 @@ _Warranty-Wise/
 
 ## Local Setup
 
-### 1. Clone the repository
-
-```bash
-git clone <your-repo-url>
-cd _Warranty-Wise
-```
-
-### 2. Backend setup
+### 1. Backend setup
 
 ```bash
 cd backend
 npm ci
 cp .env.example .env
-```
-
-Edit `backend/.env` with your real values (never commit `.env`), then start the server:
-
-```bash
+# Edit backend/.env with your MongoDB URI and a >= 32-char JWT_SECRET
 npm run dev
 ```
 
 Health check: `GET http://localhost:5000/` returns `{ "success": true, "message": "WarrantyWise API is running" }`.
 
-### 3. Frontend setup
-
-In a second terminal:
+### 2. Frontend setup
 
 ```bash
 cd frontend
@@ -145,13 +152,6 @@ Open `http://localhost:5173`.
 | --- | --- | --- |
 | `VITE_API_BASE_URL` | Base URL for backend API requests | `http://localhost:5000/api` |
 
-## MongoDB Atlas Configuration
-
-1. Create a free cluster in MongoDB Atlas.
-2. Under **Database Access**, create a database user with read/write permissions.
-3. Under **Network Access**, allow your current IP address for local development.
-4. Copy the Node.js connection string into `backend/.env` as `MONGO_URI` and specify the database name (e.g., `warrantywise`).
-
 ## API Endpoint Overview
 
 All endpoints except `/`, `/api/auth/register`, and `/api/auth/login` require `Authorization: Bearer <JWT>`.
@@ -163,18 +163,21 @@ All endpoints except `/`, `/api/auth/register`, and `/api/auth/login` require `A
 - `PUT /profile` — Update `name` and/or `email`
 - `PUT /change-password` — Update password (`{ currentPassword, newPassword }`)
 
-### Products (`/api/products`)
-- `GET /` — List products (`?search=&category=&warrantyStatus=&sort=`)
-- `POST /` — Create product
-- `GET /:id` — Get single product
-- `PUT /:id` — Update product (preserves attached documents)
-- `DELETE /:id` — Delete product and clean up related maintenance records and GridFS files
+### Products & Extended Warranty (`/api/products`)
+- `GET /` — List products (`?search=&category=&warrantyStatus=&overallStatus=&extendedWarrantyStatus=&hasExtendedWarranty=&sort=`)
+- `POST /` — Create product (accepts optional `extendedWarranty` object)
+- `GET /:id` — Get single product with original, extended, and overall coverage fields
+- `PUT /:id` — Update product (preserves attached documents and existing extended warranty unless provided)
+- `DELETE /:id` — Delete product and clean up related maintenance records and all GridFS documents
+- `PUT /:id/extended-warranty` — Add or update extended warranty information (preserves existing certificate)
+- `DELETE /:id/extended-warranty` — Remove extended warranty information and delete its GridFS certificate
 
 ### Documents (`/api/products/:id/documents/:type`)
-- `POST /:type` — Upload or replace `invoice` or `warranty` (`multipart/form-data`, field name `file`)
+Supported `:type` values: `invoice`, `warranty`, `extended-warranty`.
+- `POST /:type` — Upload or replace (`multipart/form-data`, field name `file`; `extended-warranty` requires saved extended warranty info)
 - `GET /:type` — Stream file inline for preview
 - `GET /:type/download` — Stream file as attachment
-- `DELETE /:type` — Delete file and unset product metadata
+- `DELETE /:type` — Delete file and unset metadata
 
 ### Maintenance (`/api/maintenance`)
 - `GET /` — List records (`?productId=&status=&overdue=&sort=`)
@@ -184,61 +187,43 @@ All endpoints except `/`, `/api/auth/register`, and `/api/auth/login` require `A
 - `DELETE /:id` — Delete record
 
 ### Dashboard (`/api/dashboard`)
-- `GET /` — Aggregated stats, storage usage, chart series, recent products, upcoming expirations, upcoming/overdue maintenance, and reminders
-
-## Authentication Workflow
-
-1. Registration or login returns `{ user, token }` signed with `HS256` containing only `{ id: userId }`.
-2. The frontend stores the token in `localStorage` under `warrantywise_token`.
-3. A centralized Axios request interceptor attaches `Authorization: Bearer <token>` on outgoing requests.
-4. On refresh, `AuthProvider` calls `GET /api/auth/profile` to validate the token and restore the user session.
-5. An Axios response interceptor catches `401` errors on protected endpoints (excluding login/register credential errors) to clear expired sessions and notify the user.
-6. Logout is client-side (no refresh tokens or server logout endpoint are implemented).
+- `GET /` — Aggregated overall warranty stats, extended warranty stats, expense totals (`totalPurchaseValue`, `totalExtendedWarrantyExpenses`, `totalMaintenanceExpenses`, `overallExpenses`), storage usage, chart series, recent products, upcoming expirations, expired extended warranties, upcoming/overdue maintenance, and smart reminders
 
 ## Document Storage Workflow (GridFS)
 
 1. Files are accepted in memory via `multer` (`max 2 MB` by default, 1 file per request, field name `file`).
-2. The backend validates file extension (`.pdf`, `.jpg`, `.jpeg`, `.png`), non-empty size, real magic-number file signature, and extension/content match.
-3. User storage quota is checked (crediting back the replaced file's size on replace).
-4. The file streams into MongoDB GridFS (`documents` bucket), product metadata is updated, and any replaced file is deleted afterwards.
-5. Previews and downloads stream through authenticated Axios `blob` requests so JWT verification is always enforced. Responses include `Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`.
+2. Extension (`.pdf`, `.jpg`, `.jpeg`, `.png`), non-empty size, real magic-number signature, and extension/content match are validated.
+3. User storage quota (`20 MB` default across all 3 document types) is enforced, crediting back replaced file sizes.
+4. File streams into GridFS (`documents` bucket); product metadata is updated before deleting any replaced file.
+5. Removing an extended warranty or deleting a product removes associated GridFS files to prevent orphans.
+6. Previews and downloads stream through authenticated Axios `blob` requests with `Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`.
 
 ## Validation & Security Features
 
-- `bcryptjs` password hashing (12 salt rounds) with dummy hash comparison on login to reduce timing leaks.
-- Password rules: min 8 chars, max 72 UTF-8 bytes, at least one letter and one number (consistent on frontend and backend).
-- Strict allowlisted fields on product/profile updates; `userId` always comes from the verified JWT.
-- Ownership checks (`userId: req.user._id`) on every product, document, and maintenance query.
+- `bcryptjs` password hashing (12 salt rounds) with dummy-hash comparison on login.
+- Strict allowlisted fields; `userId` always comes from the verified JWT.
+- Ownership checks (`userId: req.user._id`) on every product, extended warranty, document, and maintenance operation.
 - Query-string type checks and regex escaping to prevent MongoDB operator/ReDoS injection.
 - `helmet`, explicit CORS origin allowlist, `100 KB` JSON limit, and rate limiting on auth and upload routes.
-- UTC-safe `YYYY-MM-DD` date handling with month-end clamping (`Jan 31 + 1 month = Feb 28/29`).
-- Environment files (`.env`) are ignored in Git; safe `.env.example` templates are provided.
+- Consistent frontend and backend validation (including zero-cost extended warranties, coverage end ≥ start, whitespace rejection, and UTC date checks).
 
 ## Verification Commands
 
-Frontend:
-
 ```bash
-cd frontend
-npm run lint
-npm run build
-```
-
-Backend:
-
-```bash
-cd backend
-npm start
+cd frontend && npm run lint && npm run build
 ```
 
 No automated unit/integration test suite is currently configured in `backend/package.json`.
 
-## Known Limitations
+## Architectural Decisions & Known Limitations
 
-- No `serviceProvider` field in the `Maintenance` model.
-- No standalone `/api/documents`, `/api/expenses`, or `/api/reminders` backend endpoints; those pages aggregate data from existing APIs (`GET /api/products`, `GET /api/maintenance`, `GET /api/dashboard`).
-- No refresh tokens, password reset flow, email notifications, Google OAuth, or extended warranty module.
-- Product deletion removes related maintenance records and GridFS files as best-effort cleanup (without multi-collection MongoDB transactions).
+- **Backward compatibility**: `extendedWarranty` defaults to `null`, so existing MongoDB records require no migration.
+- **Single extended warranty per product**: Keeps the model, UI, and quota cleanup simple and maintainable.
+- **No stored dynamic statuses**: Original, extended, and overall statuses are always derived from UTC dates at read time so they never go stale.
+- **No `serviceProvider` field** in the `Maintenance` model.
+- **No standalone `/api/documents`, `/api/expenses`, or `/api/reminders` endpoints**; those views aggregate from existing APIs.
+- **No refresh tokens, password reset, email notifications, or Google OAuth**.
+- **Best-effort cascading cleanup**: Deleting products or extended warranties removes GridFS files without multi-collection transactions.
 
 ## Developer
 

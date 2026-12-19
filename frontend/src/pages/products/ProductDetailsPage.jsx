@@ -1,17 +1,24 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ChevronRight, FileText, Info, Pencil, Wrench } from 'lucide-react';
-import { getProductById } from '../../services/productService';
+import toast from 'react-hot-toast';
+import {
+  getProductById,
+  removeExtendedWarranty,
+  upsertExtendedWarranty,
+} from '../../services/productService';
 import { getDashboard } from '../../services/dashboardService';
 import { getErrorMessage } from '../../services/api';
 import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
 import { CategoryIcon } from '../../components/common/CategoryIcon';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { ErrorState } from '../../components/common/ErrorState';
 import { Spinner } from '../../components/common/Loader';
 import { ProductOverviewTab } from '../../components/products/ProductOverviewTab';
 import { ProductDocumentsTab } from '../../components/products/ProductDocumentsTab';
 import { ProductMaintenanceTab } from '../../components/products/ProductMaintenanceTab';
+import { ExtendedWarrantyModal } from '../../components/products/ExtendedWarrantyModal';
 import { formatDateOnly, formatINR, formatRemainingDays } from '../../utils/formatters';
 
 const TABS = [
@@ -28,6 +35,12 @@ export function ProductDetailsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
+
+  const [extModalOpen, setExtModalOpen] = useState(false);
+  const [isSavingExt, setIsSavingExt] = useState(false);
+  const [extError, setExtError] = useState('');
+  const [removeExtOpen, setRemoveExtOpen] = useState(false);
+  const [isRemovingExt, setIsRemovingExt] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -61,6 +74,43 @@ export function ProductDetailsPage() {
     setRefreshKey((k) => k + 1);
   }, []);
 
+  const handleSaveExtended = async (payload) => {
+    setIsSavingExt(true);
+    setExtError('');
+    try {
+      const hadExisting = Boolean(product.extendedWarranty);
+      const result = await upsertExtendedWarranty(id, payload);
+      setProduct(result.product);
+      setExtModalOpen(false);
+      toast.success(
+        hadExisting ? 'Extended warranty updated.' : 'Extended warranty added.'
+      );
+    } catch (err) {
+      setExtError(getErrorMessage(err, 'Could not save extended warranty.'));
+    } finally {
+      setIsSavingExt(false);
+    }
+  };
+
+  const handleConfirmRemoveExtended = async () => {
+    setIsRemovingExt(true);
+    try {
+      const result = await removeExtendedWarranty(id);
+      setProduct(result.product);
+      if (result.storage) setStorageInfo(result.storage);
+      setRemoveExtOpen(false);
+      toast.success(
+        result.deletedCertificate
+          ? 'Extended warranty and its certificate removed.'
+          : 'Extended warranty removed.'
+      );
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Could not remove extended warranty.'));
+    } finally {
+      setIsRemovingExt(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="bg-surface border border-border rounded-xl py-20 flex flex-col items-center justify-center">
@@ -90,28 +140,34 @@ export function ProductDetailsPage() {
     );
   }
 
-  const docCount = [product.invoiceDocument, product.warrantyDocument].filter(Boolean).length;
+  const docCount = [
+    product.invoiceDocument,
+    product.warrantyDocument,
+    product.extendedWarranty?.document,
+  ].filter(Boolean).length;
+
+  const overallStatus = product.overallWarrantyStatus || product.warrantyStatus;
+  const effectiveEnd = product.effectiveWarrantyEndDate || product.warrantyExpiryDate;
+  const overallRemaining =
+    product.overallRemainingDays !== undefined ? product.overallRemainingDays : product.remainingDays;
 
   const summaryItems = [
     { label: 'Purchase Date', value: formatDateOnly(product.purchaseDate) },
+    { label: 'Original Expiry', value: formatDateOnly(product.warrantyExpiryDate) },
+    { label: 'Effective Coverage End', value: formatDateOnly(effectiveEnd) },
     {
-      label: 'Warranty Duration',
-      value:
-        product.warrantyDuration === 0
-          ? 'No warranty'
-          : `${product.warrantyDuration} mo${product.warrantyDuration === 1 ? '' : 's'}`,
-    },
-    { label: 'Warranty Expires', value: formatDateOnly(product.warrantyExpiryDate) },
-    {
-      label: 'Remaining',
-      value: formatRemainingDays(product.warrantyStatus, product.remainingDays),
+      label: 'Overall Remaining',
+      value: formatRemainingDays(
+        overallStatus,
+        overallRemaining,
+        product.extendedWarranty?.daysUntilStart
+      ),
     },
     { label: 'Purchase Price', value: formatINR(product.purchasePrice) },
   ];
 
   return (
     <div className="space-y-5">
-      {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-muted">
         <Link to="/products" className="hover:text-ink transition-colors">
           My Products
@@ -126,11 +182,14 @@ export function ProductDetailsPage() {
           <div className="flex items-start gap-4 min-w-0">
             <CategoryIcon category={product.category} size="lg" />
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-ink">
                   {product.productName}
                 </h1>
-                <Badge status={product.warrantyStatus} />
+                <Badge status={overallStatus} />
+                {product.extendedWarranty && (
+                  <Badge variant="primary">Extended Coverage</Badge>
+                )}
               </div>
               <p className="mt-1 text-sm text-muted">
                 {product.brand} · {product.category}
@@ -146,7 +205,6 @@ export function ProductDetailsPage() {
           </Link>
         </div>
 
-        {/* Key summary metrics */}
         <dl className="mt-6 pt-5 border-t border-border/70 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
           {summaryItems.map((item) => (
             <div key={item.label}>
@@ -182,7 +240,7 @@ export function ProductDetailsPage() {
                       isActive ? 'bg-mint-pale text-primary' : 'bg-page text-muted'
                     }`}
                   >
-                    {docCount}/2
+                    {docCount}/3
                   </span>
                 )}
                 {isActive && (
@@ -194,8 +252,20 @@ export function ProductDetailsPage() {
         </div>
       </div>
 
-      {/* Tab content */}
-      {activeTab === 'overview' && <ProductOverviewTab product={product} />}
+      {activeTab === 'overview' && (
+        <ProductOverviewTab
+          product={product}
+          onAddExtendedWarranty={() => {
+            setExtError('');
+            setExtModalOpen(true);
+          }}
+          onEditExtendedWarranty={() => {
+            setExtError('');
+            setExtModalOpen(true);
+          }}
+          onRemoveExtendedWarranty={() => setRemoveExtOpen(true)}
+        />
+      )}
       {activeTab === 'documents' && (
         <ProductDocumentsTab
           product={product}
@@ -204,11 +274,36 @@ export function ProductDetailsPage() {
             setProduct(nextProduct);
             if (nextStorage) setStorageInfo(nextStorage);
           }}
+          onAddExtendedWarranty={() => {
+            setExtError('');
+            setExtModalOpen(true);
+          }}
         />
       )}
       {activeTab === 'maintenance' && (
         <ProductMaintenanceTab productId={product._id} productName={product.productName} />
       )}
+
+      <ExtendedWarrantyModal
+        isOpen={extModalOpen}
+        product={product}
+        isSubmitting={isSavingExt}
+        serverError={extError}
+        onSubmit={handleSaveExtended}
+        onClose={() => setExtModalOpen(false)}
+      />
+
+      <ConfirmDialog
+        isOpen={removeExtOpen}
+        title="Remove extended warranty?"
+        description="This removes the extended warranty details and permanently deletes its attached certificate from storage. Your product and original manufacturer warranty remain unchanged."
+        confirmLabel="Remove Extended Warranty"
+        cancelLabel="Cancel"
+        variant="danger"
+        isLoading={isRemovingExt}
+        onConfirm={handleConfirmRemoveExtended}
+        onCancel={() => setRemoveExtOpen(false)}
+      />
     </div>
   );
 }

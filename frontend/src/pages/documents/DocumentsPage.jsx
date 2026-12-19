@@ -8,6 +8,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  ShieldPlus,
   Trash2,
   Upload,
   X,
@@ -46,6 +47,14 @@ function formatDocType(contentType) {
   return 'File';
 }
 
+function getDocFromProduct(product, docType) {
+  if (!product) return null;
+  if (docType === 'invoice') return product.invoiceDocument || null;
+  if (docType === 'warranty') return product.warrantyDocument || null;
+  if (docType === 'extended-warranty') return product.extendedWarranty?.document || null;
+  return null;
+}
+
 function UploadDocumentModal({ isOpen, products, storageInfo, onClose, onUploaded }) {
   const fileInputRef = useRef(null);
   const [productId, setProductId] = useState('');
@@ -71,8 +80,8 @@ function UploadDocumentModal({ isOpen, products, storageInfo, onClose, onUploade
   if (!isOpen) return null;
 
   const selectedProduct = products.find((p) => p._id === productId);
-  const existingDoc =
-    selectedProduct && (docType === 'invoice' ? selectedProduct.invoiceDocument : selectedProduct.warrantyDocument);
+  const needsExtInfo = docType === 'extended-warranty' && selectedProduct && !selectedProduct.extendedWarranty;
+  const existingDoc = getDocFromProduct(selectedProduct, docType);
 
   const resetAndClose = () => {
     if (isUploading) return;
@@ -102,6 +111,10 @@ function UploadDocumentModal({ isOpen, products, storageInfo, onClose, onUploade
     event.preventDefault();
     if (!productId) {
       setError('Please select a product.');
+      return;
+    }
+    if (needsExtInfo) {
+      setError('Add extended warranty information to this product before uploading its certificate.');
       return;
     }
     if (!file) {
@@ -139,6 +152,12 @@ function UploadDocumentModal({ isOpen, products, storageInfo, onClose, onUploade
     }
   };
 
+  // Only allow selecting products that have extendedWarranty when uploading an extended warranty certificate
+  const productOptions =
+    docType === 'extended-warranty'
+      ? products.filter((p) => Boolean(p.extendedWarranty))
+      : products;
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/35"
@@ -157,7 +176,7 @@ function UploadDocumentModal({ isOpen, products, storageInfo, onClose, onUploade
               Upload Document
             </h2>
             <p className="text-xs text-muted mt-0.5">
-              Attach or replace an invoice or warranty certificate.
+              Attach or replace an invoice, original warranty, or extended warranty certificate.
             </p>
           </div>
           <button
@@ -173,9 +192,35 @@ function UploadDocumentModal({ isOpen, products, storageInfo, onClose, onUploade
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <Select
+            label="Document Type *"
+            options={[
+              { value: 'invoice', label: 'Invoice / Bill' },
+              { value: 'warranty', label: 'Original Warranty Certificate' },
+              { value: 'extended-warranty', label: 'Extended Warranty Certificate' },
+            ]}
+            value={docType}
+            onChange={(e) => {
+              const nextType = e.target.value;
+              setDocType(nextType);
+              setError('');
+              if (nextType === 'extended-warranty') {
+                const current = products.find((p) => p._id === productId);
+                if (current && !current.extendedWarranty) {
+                  setProductId('');
+                }
+              }
+            }}
+            disabled={isUploading}
+          />
+
+          <Select
             label="Product *"
-            placeholder="Select a product"
-            options={products.map((p) => ({
+            placeholder={
+              productOptions.length === 0
+                ? 'No products with extended warranty yet'
+                : 'Select a product'
+            }
+            options={productOptions.map((p) => ({
               value: p._id,
               label: `${p.productName} (${p.brand})`,
             }))}
@@ -184,22 +229,14 @@ function UploadDocumentModal({ isOpen, products, storageInfo, onClose, onUploade
               setProductId(e.target.value);
               setError('');
             }}
-            disabled={isUploading}
+            disabled={isUploading || productOptions.length === 0}
           />
 
-          <Select
-            label="Document Type *"
-            options={[
-              { value: 'invoice', label: 'Invoice / Bill' },
-              { value: 'warranty', label: 'Warranty Certificate' },
-            ]}
-            value={docType}
-            onChange={(e) => {
-              setDocType(e.target.value);
-              setError('');
-            }}
-            disabled={isUploading}
-          />
+          {docType === 'extended-warranty' && productOptions.length === 0 && (
+            <p className="text-xs text-warning bg-[#FEF6E7] border border-[#F3DFB5] rounded-lg px-3 py-2">
+              Only products with saved extended warranty information can hold an extended warranty certificate. Add extended warranty details to a product first.
+            </p>
+          )}
 
           {existingDoc && (
             <p className="text-xs text-warning bg-[#FEF6E7] border border-[#F3DFB5] rounded-lg px-3 py-2">
@@ -215,17 +252,19 @@ function UploadDocumentModal({ isOpen, products, storageInfo, onClose, onUploade
               accept={ALLOWED_DOCUMENT_ACCEPT}
               onChange={handleFileChange}
               className="sr-only"
-              disabled={isUploading}
+              disabled={isUploading || productOptions.length === 0}
             />
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              disabled={isUploading}
-              className="w-full rounded-lg border border-dashed border-[#cbd5d0] bg-page/50 px-4 py-4 flex items-center justify-center gap-2 text-xs font-medium text-ink hover:border-primary hover:bg-mint-pale/40 transition-colors"
+              disabled={isUploading || productOptions.length === 0}
+              className="w-full rounded-lg border border-dashed border-[#cbd5d0] bg-page/50 px-4 py-4 flex items-center justify-center gap-2 text-xs font-medium text-ink hover:border-primary hover:bg-mint-pale/40 transition-colors disabled:opacity-60"
             >
               <Upload className="h-4 w-4 text-primary shrink-0" strokeWidth={1.75} aria-hidden="true" />
               <span className="truncate">
-                {file ? `${file.name} (${formatFileSize(file.size)})` : `Choose PDF, JPG, or PNG (max ${formatFileSize(maxFileSizeBytes)})`}
+                {file
+                  ? `${file.name} (${formatFileSize(file.size)})`
+                  : `Choose PDF, JPG, or PNG (max ${formatFileSize(maxFileSizeBytes)})`}
               </span>
             </button>
           </div>
@@ -255,7 +294,12 @@ function UploadDocumentModal({ isOpen, products, storageInfo, onClose, onUploade
             <Button variant="outline" size="sm" onClick={resetAndClose} disabled={isUploading}>
               Cancel
             </Button>
-            <Button type="submit" size="sm" isLoading={isUploading}>
+            <Button
+              type="submit"
+              size="sm"
+              isLoading={isUploading}
+              disabled={productOptions.length === 0}
+            >
               {existingDoc ? 'Replace Document' : 'Upload Document'}
             </Button>
           </div>
@@ -263,6 +307,22 @@ function UploadDocumentModal({ isOpen, products, storageInfo, onClose, onUploade
       </div>
     </div>
   );
+}
+
+const DOC_BADGE_VARIANT = {
+  invoice: 'primary',
+  warranty: 'neutral',
+  'extended-warranty': 'info',
+};
+
+function renderDocIcon(docType) {
+  if (docType === 'extended-warranty') {
+    return <ShieldPlus className="h-4 w-4 text-primary shrink-0" strokeWidth={1.75} aria-hidden="true" />;
+  }
+  if (docType === 'warranty') {
+    return <FileCheck2 className="h-4 w-4 text-primary shrink-0" strokeWidth={1.75} aria-hidden="true" />;
+  }
+  return <FileText className="h-4 w-4 text-primary shrink-0" strokeWidth={1.75} aria-hidden="true" />;
 }
 
 export function DocumentsPage() {
@@ -326,7 +386,7 @@ export function DocumentsPage() {
     setRefreshKey((k) => k + 1);
   }, []);
 
-  // Flatten invoice and warranty documents attached to user's products
+  // Flatten invoice, original warranty, and extended warranty certificates
   const allDocuments = useMemo(() => {
     const rows = [];
     products.forEach((product) => {
@@ -348,8 +408,19 @@ export function DocumentsPage() {
           productName: product.productName,
           brand: product.brand,
           docType: 'warranty',
-          typeLabel: 'Warranty',
+          typeLabel: 'Original Warranty',
           ...product.warrantyDocument,
+        });
+      }
+      if (product.extendedWarranty?.document) {
+        rows.push({
+          key: `${product._id}-extended-warranty`,
+          productId: product._id,
+          productName: product.productName,
+          brand: product.brand,
+          docType: 'extended-warranty',
+          typeLabel: 'Extended Warranty',
+          ...product.extendedWarranty.document,
         });
       }
     });
@@ -472,7 +543,7 @@ export function DocumentsPage() {
 
       <PageHeader
         title="Documents"
-        description="View, download, replace, and manage all uploaded invoices and warranty certificates."
+        description="Manage purchase invoices, original warranty certificates, and extended warranty certificates."
         actions={
           <Button
             leftIcon={Plus}
@@ -487,7 +558,6 @@ export function DocumentsPage() {
 
       {storageInfo && <StorageUsageCard storage={storageInfo} />}
 
-      {/* Search & type filter */}
       <div className="bg-surface border border-border rounded-xl p-4 shadow-[var(--shadow-card)] flex flex-col sm:flex-row gap-3">
         <div className="flex-1">
           <Input
@@ -498,13 +568,23 @@ export function DocumentsPage() {
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <div className="sm:w-48">
+        <div className="sm:w-56">
           <Select
             aria-label="Filter by document type"
             options={[
-              { value: 'all', label: 'All Types' },
-              { value: 'invoice', label: 'Invoices' },
-              { value: 'warranty', label: 'Warranty Certificates' },
+              { value: 'all', label: `All Types (${allDocuments.length})` },
+              {
+                value: 'invoice',
+                label: `Invoices (${allDocuments.filter((d) => d.docType === 'invoice').length})`,
+              },
+              {
+                value: 'warranty',
+                label: `Original Warranty (${allDocuments.filter((d) => d.docType === 'warranty').length})`,
+              },
+              {
+                value: 'extended-warranty',
+                label: `Extended Warranty (${allDocuments.filter((d) => d.docType === 'extended-warranty').length})`,
+              },
             ]}
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
@@ -525,8 +605,8 @@ export function DocumentsPage() {
           title="No documents uploaded yet"
           description={
             products.length === 0
-              ? 'Add a product first to upload its invoice or warranty certificate.'
-              : 'Upload purchase invoices or warranty certificates to keep them safely backed up.'
+              ? 'Add a product first to upload invoices or warranty certificates.'
+              : 'Upload purchase invoices, original warranty cards, or extended warranty certificates.'
           }
           action={
             products.length === 0 ? (
@@ -565,7 +645,7 @@ export function DocumentsPage() {
                 <tr className="bg-page/70 border-b border-border text-[11px] font-semibold uppercase tracking-wider text-muted">
                   <th className="py-3 pl-4 pr-3">File Name</th>
                   <th className="py-3 px-3">Product</th>
-                  <th className="py-3 px-3">Category</th>
+                  <th className="py-3 px-3">Type</th>
                   <th className="py-3 px-3">Format</th>
                   <th className="py-3 px-3">Size</th>
                   <th className="py-3 px-3">Uploaded</th>
@@ -573,89 +653,86 @@ export function DocumentsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/70 text-sm">
-                {filteredDocuments.map((doc) => {
-                  const Icon = doc.docType === 'invoice' ? FileText : FileCheck2;
-                  return (
-                    <tr key={doc.key} className="hover:bg-page/50 transition-colors">
-                      <td className="py-3.5 pl-4 pr-3 max-w-[240px]">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <Icon className="h-4 w-4 text-primary shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                          <span className="text-xs font-medium text-ink truncate" title={doc.fileName}>
-                            {doc.fileName}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-3 whitespace-nowrap">
-                        <Link
-                          to={`/products/${doc.productId}`}
-                          className="text-xs font-medium text-ink hover:text-primary transition-colors"
+                {filteredDocuments.map((doc) => (
+                  <tr key={doc.key} className="hover:bg-page/50 transition-colors">
+                    <td className="py-3.5 pl-4 pr-3 max-w-[240px]">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {renderDocIcon(doc.docType)}
+                        <span className="text-xs font-medium text-ink truncate" title={doc.fileName}>
+                          {doc.fileName}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-3 whitespace-nowrap">
+                      <Link
+                        to={`/products/${doc.productId}`}
+                        className="text-xs font-medium text-ink hover:text-primary transition-colors"
+                      >
+                        {doc.productName}
+                      </Link>
+                    </td>
+                    <td className="py-3.5 px-3 whitespace-nowrap">
+                      <Badge variant={DOC_BADGE_VARIANT[doc.docType] || 'neutral'}>
+                        {doc.typeLabel}
+                      </Badge>
+                    </td>
+                    <td className="py-3.5 px-3 text-xs text-muted whitespace-nowrap">
+                      {formatDocType(doc.contentType)}
+                    </td>
+                    <td className="py-3.5 px-3 text-xs text-muted whitespace-nowrap tabular-nums">
+                      {formatFileSize(doc.size)}
+                    </td>
+                    <td className="py-3.5 px-3 text-xs text-muted whitespace-nowrap tabular-nums">
+                      {formatDateOnly(doc.uploadedAt)}
+                    </td>
+                    <td className="py-3.5 pl-3 pr-4 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleViewOrDownload(doc, false)}
+                          disabled={busyKey === `${doc.key}-view`}
+                          title="Preview"
+                          aria-label={`Preview ${doc.fileName}`}
+                          className="p-1.5 rounded-lg text-muted hover:text-primary hover:bg-mint-pale transition-colors"
                         >
-                          {doc.productName}
-                        </Link>
-                      </td>
-                      <td className="py-3.5 px-3 whitespace-nowrap">
-                        <Badge variant={doc.docType === 'invoice' ? 'primary' : 'neutral'}>
-                          {doc.typeLabel}
-                        </Badge>
-                      </td>
-                      <td className="py-3.5 px-3 text-xs text-muted whitespace-nowrap">
-                        {formatDocType(doc.contentType)}
-                      </td>
-                      <td className="py-3.5 px-3 text-xs text-muted whitespace-nowrap tabular-nums">
-                        {formatFileSize(doc.size)}
-                      </td>
-                      <td className="py-3.5 px-3 text-xs text-muted whitespace-nowrap tabular-nums">
-                        {formatDateOnly(doc.uploadedAt)}
-                      </td>
-                      <td className="py-3.5 pl-3 pr-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleViewOrDownload(doc, false)}
-                            disabled={busyKey === `${doc.key}-view`}
-                            title="Preview"
-                            aria-label={`Preview ${doc.fileName}`}
-                            className="p-1.5 rounded-lg text-muted hover:text-primary hover:bg-mint-pale transition-colors"
-                          >
-                            <Eye className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleViewOrDownload(doc, true)}
-                            disabled={busyKey === `${doc.key}-download`}
-                            title="Download"
-                            aria-label={`Download ${doc.fileName}`}
-                            className="p-1.5 rounded-lg text-muted hover:text-ink hover:bg-page transition-colors"
-                          >
-                            <Download className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setReplaceTarget(doc);
-                              replaceInputRef.current?.click();
-                            }}
-                            disabled={busyKey === `${doc.key}-replace`}
-                            title="Replace"
-                            aria-label={`Replace ${doc.fileName}`}
-                            className="p-1.5 rounded-lg text-muted hover:text-ink hover:bg-page transition-colors"
-                          >
-                            <RefreshCw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDocToDelete(doc)}
-                            title="Delete"
-                            aria-label={`Delete ${doc.fileName}`}
-                            className="p-1.5 rounded-lg text-muted hover:text-error hover:bg-[#FEF2F2] transition-colors"
-                          >
-                            <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
+                          <Eye className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleViewOrDownload(doc, true)}
+                          disabled={busyKey === `${doc.key}-download`}
+                          title="Download"
+                          aria-label={`Download ${doc.fileName}`}
+                          className="p-1.5 rounded-lg text-muted hover:text-ink hover:bg-page transition-colors"
+                        >
+                          <Download className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReplaceTarget(doc);
+                            replaceInputRef.current?.click();
+                          }}
+                          disabled={busyKey === `${doc.key}-replace`}
+                          title="Replace"
+                          aria-label={`Replace ${doc.fileName}`}
+                          className="p-1.5 rounded-lg text-muted hover:text-ink hover:bg-page transition-colors"
+                        >
+                          <RefreshCw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDocToDelete(doc)}
+                          title="Delete"
+                          aria-label={`Delete ${doc.fileName}`}
+                          className="p-1.5 rounded-lg text-muted hover:text-error hover:bg-[#FEF2F2] transition-colors"
+                        >
+                          <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
@@ -673,7 +750,7 @@ export function DocumentsPage() {
                       {doc.productName}
                     </Link>
                   </div>
-                  <Badge variant={doc.docType === 'invoice' ? 'primary' : 'neutral'}>
+                  <Badge variant={DOC_BADGE_VARIANT[doc.docType] || 'neutral'}>
                     {doc.typeLabel}
                   </Badge>
                 </div>

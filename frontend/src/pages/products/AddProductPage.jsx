@@ -48,7 +48,12 @@ export function AddProductPage() {
     // Upload selected documents after product creation so we have the real product _id
     const uploadQueue = [
       { type: 'invoice', label: 'invoice', file: selectedFiles.invoice },
-      { type: 'warranty', label: 'warranty certificate', file: selectedFiles.warranty },
+      { type: 'warranty', label: 'original warranty certificate', file: selectedFiles.warranty },
+      {
+        type: 'extended-warranty',
+        label: 'extended warranty certificate',
+        file: payload.extendedWarranty ? selectedFiles['extended-warranty'] : null,
+      },
     ].filter((item) => Boolean(item.file));
 
     const failedUploads = [];

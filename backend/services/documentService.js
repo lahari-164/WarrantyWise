@@ -52,12 +52,12 @@ export const validateUploadedFile = (file) => {
   return { contentType: detectedType, fileName: sanitizeFileName(file.originalname, ext) };
 };
 
-// Sums document sizes from the product metadata
+// Sums document sizes from the product metadata (invoice, original warranty, extended warranty certificate)
 export const calculateStorageUsage = (products) => {
   let usedBytes = 0;
   let documentCount = 0;
   for (const p of products) {
-    for (const doc of [p.invoiceDocument, p.warrantyDocument]) {
+    for (const doc of [p.invoiceDocument, p.warrantyDocument, p.extendedWarranty?.document]) {
       if (doc && typeof doc.size === 'number') {
         usedBytes += doc.size;
         documentCount += 1;
@@ -77,7 +77,7 @@ export const calculateStorageUsage = (products) => {
 
 export const getUserStorageUsage = async (userId) => {
   const products = await Product.find({ userId })
-    .select('invoiceDocument.size warrantyDocument.size')
+    .select('invoiceDocument.size warrantyDocument.size extendedWarranty.document.size')
     .lean();
   return calculateStorageUsage(products);
 };

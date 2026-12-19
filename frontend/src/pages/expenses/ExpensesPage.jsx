@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { IndianRupee, Package, Plus, Search, Wallet, Wrench } from 'lucide-react';
+import { IndianRupee, Package, Plus, Search, ShieldPlus, Wallet, Wrench } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -108,18 +108,21 @@ export function ExpensesPage() {
       .map((p) => {
         const maint = maintenanceByProduct.get(p._id) || { total: 0, count: 0 };
         const purchase = Number(p.purchasePrice) || 0;
+        const extCost = Number(p.extendedWarranty?.cost) || 0;
         const roundedMaint = Math.round(maint.total * 100) / 100;
         return {
           ...p,
           purchaseCost: purchase,
+          extendedWarrantyCost: extCost,
           maintenanceCost: roundedMaint,
           serviceCount: maint.count,
-          totalCost: Math.round((purchase + roundedMaint) * 100) / 100,
+          totalCost: Math.round((purchase + extCost + roundedMaint) * 100) / 100,
         };
       });
 
     rows.sort((a, b) => {
       if (sortBy === 'total_desc') return b.totalCost - a.totalCost;
+      if (sortBy === 'extended_desc') return b.extendedWarrantyCost - a.extendedWarrantyCost;
       if (sortBy === 'maintenance_desc') return b.maintenanceCost - a.maintenanceCost;
       if (sortBy === 'purchase_desc') return b.purchaseCost - a.purchaseCost;
       return a.productName.localeCompare(b.productName);
@@ -133,13 +136,19 @@ export function ExpensesPage() {
   }, [completedRecords, historyProductFilter]);
 
   const totalPurchase = dashboard?.stats?.totalPurchaseValue || 0;
+  const totalExtended = dashboard?.stats?.totalExtendedWarrantyExpenses || 0;
   const totalMaintenance = dashboard?.stats?.totalMaintenanceExpenses || 0;
-  const overallExpenses = Math.round((totalPurchase + totalMaintenance) * 100) / 100;
+  const overallExpenses =
+    dashboard?.stats?.overallExpenses !== undefined
+      ? dashboard.stats.overallExpenses
+      : Math.round((totalPurchase + totalExtended + totalMaintenance) * 100) / 100;
 
-  const splitChartData = [
+  const breakdownRows = [
     { name: 'Product Purchases', value: totalPurchase, color: '#347C65' },
+    { name: 'Extended Warranties', value: totalExtended, color: '#2F6B8F' },
     { name: 'Maintenance Expenses', value: totalMaintenance, color: '#B7791F' },
-  ].filter((d) => d.value > 0);
+  ];
+  const splitChartData = breakdownRows.filter((d) => d.value > 0);
 
   const monthlyExpenses = (dashboard?.charts?.monthlyMaintenanceExpenses || []).map((m) => ({
     ...m,
@@ -181,39 +190,51 @@ export function ExpensesPage() {
         description="Total purchase value, completed maintenance costs, and product-wise spending."
       />
 
-      {/* KPI Strip */}
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-4" aria-label="Expense totals">
+      {/* KPI Strip: Overall = Purchase + Extended Warranty + Completed Maintenance */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" aria-label="Expense totals">
         <div className="bg-mint-pale/60 border border-mint-soft rounded-xl p-5 shadow-[var(--shadow-card)] flex items-center gap-3.5">
-          <span className="h-11 w-11 rounded-lg bg-surface border border-mint-soft text-primary inline-flex items-center justify-center shrink-0">
-            <Wallet className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+          <span className="h-10 w-10 rounded-lg bg-surface border border-mint-soft text-primary inline-flex items-center justify-center shrink-0">
+            <Wallet className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
           </span>
           <div className="min-w-0">
             <p className="text-xs font-medium text-muted">Overall Expenses</p>
-            <p className="text-2xl font-semibold text-ink tabular-nums truncate">
+            <p className="text-xl font-semibold text-ink tabular-nums truncate">
               {formatINR(overallExpenses)}
             </p>
           </div>
         </div>
 
         <div className="bg-surface border border-border rounded-xl p-5 shadow-[var(--shadow-card)] flex items-center gap-3.5">
-          <span className="h-11 w-11 rounded-lg bg-mint-pale border border-mint-soft text-primary inline-flex items-center justify-center shrink-0">
-            <Package className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+          <span className="h-10 w-10 rounded-lg bg-mint-pale border border-mint-soft text-primary inline-flex items-center justify-center shrink-0">
+            <Package className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <p className="text-xs font-medium text-muted">Product Purchase Value</p>
-            <p className="text-2xl font-semibold text-ink tabular-nums truncate">
+            <p className="text-xs font-medium text-muted">Product Purchases</p>
+            <p className="text-xl font-semibold text-ink tabular-nums truncate">
               {formatINR(totalPurchase)}
             </p>
           </div>
         </div>
 
         <div className="bg-surface border border-border rounded-xl p-5 shadow-[var(--shadow-card)] flex items-center gap-3.5">
-          <span className="h-11 w-11 rounded-lg bg-[#FEF6E7] border border-[#F3DFB5] text-warning inline-flex items-center justify-center shrink-0">
-            <Wrench className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+          <span className="h-10 w-10 rounded-lg bg-[#EFF6FF] border border-[#CFE0EC] text-[#2F6B8F] inline-flex items-center justify-center shrink-0">
+            <ShieldPlus className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-muted">Extended Warranties</p>
+            <p className="text-xl font-semibold text-ink tabular-nums truncate">
+              {formatINR(totalExtended)}
+            </p>
+          </div>
+        </div>
+
+        <div className="bg-surface border border-border rounded-xl p-5 shadow-[var(--shadow-card)] flex items-center gap-3.5">
+          <span className="h-10 w-10 rounded-lg bg-[#FEF6E7] border border-[#F3DFB5] text-warning inline-flex items-center justify-center shrink-0">
+            <Wrench className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
           </span>
           <div className="min-w-0">
             <p className="text-xs font-medium text-muted">Maintenance Expenses</p>
-            <p className="text-2xl font-semibold text-ink tabular-nums truncate">
+            <p className="text-xl font-semibold text-ink tabular-nums truncate">
               {formatINR(totalMaintenance)}
             </p>
             <p className="text-[11px] text-muted">Completed services only</p>
@@ -225,7 +246,7 @@ export function ExpensesPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <section className="lg:col-span-5 bg-surface border border-border rounded-xl p-5 shadow-[var(--shadow-card)]">
           <h2 className="text-sm font-semibold text-ink">Expense Breakdown</h2>
-          <p className="text-xs text-muted mt-0.5 mb-4">Purchases vs completed maintenance</p>
+          <p className="text-xs text-muted mt-0.5 mb-4">Purchases, extended warranties &amp; maintenance</p>
 
           {overallExpenses === 0 ? (
             <div className="py-12 text-center text-xs text-muted">
@@ -271,21 +292,18 @@ export function ExpensesPage() {
               </div>
 
               <ul className="w-full space-y-3 text-xs">
-                {[
-                  { label: 'Product Purchases', value: totalPurchase, color: '#347C65' },
-                  { label: 'Maintenance Expenses', value: totalMaintenance, color: '#B7791F' },
-                ].map((item) => {
+                {breakdownRows.map((item) => {
                   const pct =
                     overallExpenses > 0 ? Math.round((item.value / overallExpenses) * 100) : 0;
                   return (
-                    <li key={item.label} className="space-y-1">
+                    <li key={item.name} className="space-y-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="flex items-center gap-2 text-ink font-medium">
                           <span
                             className="h-2.5 w-2.5 rounded-full shrink-0"
                             style={{ backgroundColor: item.color }}
                           />
-                          {item.label}
+                          {item.name}
                         </span>
                         <span className="text-muted tabular-nums">{pct}%</span>
                       </div>
@@ -352,7 +370,9 @@ export function ExpensesPage() {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
             <h2 className="text-base font-semibold text-ink">Product-wise Expenses</h2>
-            <p className="text-xs text-muted">Purchase price plus completed maintenance per product.</p>
+            <p className="text-xs text-muted">
+              Purchase price plus extended warranty and completed maintenance per product.
+            </p>
           </div>
         </div>
 
@@ -377,6 +397,7 @@ export function ExpensesPage() {
             aria-label="Sort product expenses"
             options={[
               { value: 'total_desc', label: 'Highest total first' },
+              { value: 'extended_desc', label: 'Highest ext. warranty first' },
               { value: 'maintenance_desc', label: 'Highest maintenance first' },
               { value: 'purchase_desc', label: 'Highest purchase first' },
               { value: 'name_asc', label: 'Name (A–Z)' },
@@ -423,6 +444,7 @@ export function ExpensesPage() {
                     <th className="py-3 pl-4 pr-3">Product</th>
                     <th className="py-3 px-3">Category</th>
                     <th className="py-3 px-3 text-right">Purchase Price</th>
+                    <th className="py-3 px-3 text-right">Ext. Warranty</th>
                     <th className="py-3 px-3 text-right">Maintenance</th>
                     <th className="py-3 pl-3 pr-4 text-right">Total Spent</th>
                   </tr>
@@ -449,6 +471,9 @@ export function ExpensesPage() {
                       </td>
                       <td className="py-3 px-3 text-xs text-ink text-right whitespace-nowrap tabular-nums">
                         {formatINR(row.purchaseCost)}
+                      </td>
+                      <td className="py-3 px-3 text-xs text-ink text-right whitespace-nowrap tabular-nums">
+                        {row.extendedWarranty ? formatINR(row.extendedWarrantyCost) : '—'}
                       </td>
                       <td className="py-3 px-3 text-xs text-ink text-right whitespace-nowrap tabular-nums">
                         <span>{formatINR(row.maintenanceCost)}</span>

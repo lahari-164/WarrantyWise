@@ -77,9 +77,25 @@ export function previewWarrantyExpiry(purchaseDateStr, durationMonths) {
   };
 }
 
-export function formatRemainingDays(status, remainingDays) {
-  if (status === 'no_warranty') return '—';
+export function addDaysToDateOnly(dateStr, days) {
+  const date = parseDateOnlyUTC(dateStr);
+  if (!date) return '';
+  const next = new Date(date.getTime() + days * 24 * 60 * 60 * 1000);
+  return next.toISOString().slice(0, 10);
+}
+
+export function formatRemainingDays(status, remainingDays, daysUntilStart = null) {
+  if (status === 'no_warranty' || status === 'not_purchased') return '—';
   if (status === 'expired') return 'Expired';
+  if (status === 'gap') return 'Uncovered';
+  if (status === 'upcoming') {
+    if (daysUntilStart === 0) return 'Starts today';
+    if (daysUntilStart === 1) return 'Starts in 1 day';
+    if (typeof daysUntilStart === 'number' && daysUntilStart > 1) {
+      return `Starts in ${daysUntilStart} days`;
+    }
+    return 'Upcoming';
+  }
   if (remainingDays === 0) return 'Expires today';
   if (remainingDays === 1) return '1 day left';
   if (typeof remainingDays === 'number' && remainingDays > 1) {

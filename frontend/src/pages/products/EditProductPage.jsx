@@ -7,10 +7,20 @@ import { ErrorState } from '../../components/common/ErrorState';
 import { Spinner } from '../../components/common/Loader';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { ProductForm } from '../../components/products/ProductForm';
-import { getProductById, updateProduct } from '../../services/productService';
+import {
+  getProductById,
+  removeExtendedWarranty,
+  updateProduct,
+} from '../../services/productService';
 import { deleteProductDocument, uploadProductDocument } from '../../services/documentService';
 import { getDashboard } from '../../services/dashboardService';
 import { getErrorMessage } from '../../services/api';
+
+const DOC_LABELS = {
+  invoice: 'Invoice',
+  warranty: 'Original warranty certificate',
+  'extended-warranty': 'Extended warranty certificate',
+};
 
 export function EditProductPage() {
   const { id } = useParams();
@@ -24,6 +34,8 @@ export function EditProductPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [documentBusy, setDocumentBusy] = useState({});
   const [docToRemove, setDocToRemove] = useState(null);
+  const [removeExtOpen, setRemoveExtOpen] = useState(false);
+  const [isRemovingExt, setIsRemovingExt] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
@@ -58,12 +70,28 @@ export function EditProductPage() {
     setRefreshKey((k) => k + 1);
   }, []);
 
-  const handleSubmit = async (payload) => {
+  const handleSubmit = async (payload, selectedFiles) => {
     setIsSubmitting(true);
     setServerError('');
     try {
-      // Backend updateProduct only modifies allowlisted fields and preserves existing documents
+      // Backend updateProduct preserves existing documents (including extendedWarranty.document)
       await updateProduct(id, payload);
+
+      // If extended warranty was just added for the first time with a certificate selected, upload it now
+      if (payload.extendedWarranty && selectedFiles?.['extended-warranty']) {
+        try {
+          await uploadProductDocument(id, 'extended-warranty', selectedFiles['extended-warranty']);
+        } catch (uploadErr) {
+          toast.success('Product updated successfully.');
+          toast.error(
+            `Extended warranty saved, but certificate upload failed: ${getErrorMessage(uploadErr)}`
+          );
+          reloadProduct();
+          setIsSubmitting(false);
+          return;
+        }
+      }
+
       toast.success('Product updated successfully.');
       navigate(`/products/${id}`, { replace: true });
     } catch (error) {
@@ -73,16 +101,22 @@ export function EditProductPage() {
     }
   };
 
+  const applyDocUpdate = (prev, type, docValue) => {
+    if (type === 'invoice') return { ...prev, invoiceDocument: docValue };
+    if (type === 'warranty') return { ...prev, warrantyDocument: docValue };
+    if (type === 'extended-warranty' && prev.extendedWarranty) {
+      return { ...prev, extendedWarranty: { ...prev.extendedWarranty, document: docValue } };
+    }
+    return prev;
+  };
+
   const handleReplaceDocument = async (type, file) => {
     setDocumentBusy((prev) => ({ ...prev, [type]: true }));
     try {
       const result = await uploadProductDocument(id, type, file);
-      const field = type === 'invoice' ? 'invoiceDocument' : 'warrantyDocument';
-      setProduct((prev) => ({ ...prev, [field]: result.document }));
+      setProduct((prev) => applyDocUpdate(prev, type, result.document));
       if (result.storage) setStorageInfo(result.storage);
-      toast.success(
-        type === 'invoice' ? 'Invoice document saved.' : 'Warranty certificate saved.'
-      );
+      toast.success(`${DOC_LABELS[type]} saved.`);
     } catch (error) {
       toast.error(getErrorMessage(error, 'Could not upload document.'));
     } finally {
@@ -96,17 +130,33 @@ export function EditProductPage() {
     setDocumentBusy((prev) => ({ ...prev, [type]: true }));
     try {
       const result = await deleteProductDocument(id, type);
-      const field = type === 'invoice' ? 'invoiceDocument' : 'warrantyDocument';
-      setProduct((prev) => ({ ...prev, [field]: null }));
+      setProduct((prev) => applyDocUpdate(prev, type, null));
       if (result.storage) setStorageInfo(result.storage);
-      toast.success(
-        type === 'invoice' ? 'Invoice removed.' : 'Warranty certificate removed.'
-      );
+      toast.success(`${DOC_LABELS[type]} removed.`);
       setDocToRemove(null);
     } catch (error) {
       toast.error(getErrorMessage(error, 'Could not remove document.'));
     } finally {
       setDocumentBusy((prev) => ({ ...prev, [type]: false }));
+    }
+  };
+
+  const handleConfirmRemoveExtended = async () => {
+    setIsRemovingExt(true);
+    try {
+      const result = await removeExtendedWarranty(id);
+      setProduct(result.product);
+      if (result.storage) setStorageInfo(result.storage);
+      toast.success(
+        result.deletedCertificate
+          ? 'Extended warranty and its certificate removed.'
+          : 'Extended warranty removed.'
+      );
+      setRemoveExtOpen(false);
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Could not remove extended warranty.'));
+    } finally {
+      setIsRemovingExt(false);
     }
   };
 
@@ -150,6 +200,19 @@ export function EditProductPage() {
     notes: product.notes || '',
   };
 
+  const initialExtendedWarranty = product.extendedWarranty
+    ? {
+        provider: product.extendedWarranty.provider || '',
+        planName: product.extendedWarranty.planName || '',
+        purchaseDate: product.extendedWarranty.purchaseDate || '',
+        cost: String(product.extendedWarranty.cost ?? 0),
+        coverageStartDate: product.extendedWarranty.coverageStartDate || '',
+        coverageEndDate: product.extendedWarranty.coverageEndDate || '',
+        policyNumber: product.extendedWarranty.policyNumber || '',
+        notes: product.extendedWarranty.notes || '',
+      }
+    : null;
+
   return (
     <div>
       <Link
@@ -162,15 +225,19 @@ export function EditProductPage() {
 
       <PageHeader
         title="Edit Product"
-        description={`Update details and manage documents for ${product.productName}.`}
+        description={`Update details, extended warranty, and documents for ${product.productName}.`}
       />
 
       <ProductForm
+        key={`${product._id}-${product.extendedWarranty ? 'has-ext' : 'no-ext'}`}
         mode="edit"
         initialValues={initialValues}
+        initialExtendedWarranty={initialExtendedWarranty}
+        hasSavedExtendedWarranty={Boolean(product.extendedWarranty)}
         existingDocuments={{
           invoice: product.invoiceDocument,
           warranty: product.warrantyDocument,
+          'extended-warranty': product.extendedWarranty?.document || null,
         }}
         storageInfo={storageInfo}
         isSubmitting={isSubmitting}
@@ -181,11 +248,12 @@ export function EditProductPage() {
         onCancel={() => navigate(`/products/${id}`)}
         onReplaceDocument={handleReplaceDocument}
         onRequestRemoveDocument={(type) => setDocToRemove(type)}
+        onRequestRemoveExtendedWarranty={() => setRemoveExtOpen(true)}
       />
 
       <ConfirmDialog
         isOpen={Boolean(docToRemove)}
-        title={`Remove ${docToRemove === 'invoice' ? 'invoice' : 'warranty certificate'}?`}
+        title={`Remove ${DOC_LABELS[docToRemove]?.toLowerCase() || 'document'}?`}
         description="This permanently deletes the file from storage. Your product record and other details will remain unchanged."
         confirmLabel="Remove Document"
         cancelLabel="Cancel"
@@ -193,6 +261,18 @@ export function EditProductPage() {
         isLoading={Boolean(docToRemove && documentBusy[docToRemove])}
         onConfirm={handleConfirmRemoveDocument}
         onCancel={() => setDocToRemove(null)}
+      />
+
+      <ConfirmDialog
+        isOpen={removeExtOpen}
+        title="Remove extended warranty?"
+        description="This will remove the saved extended warranty details and permanently delete any attached extended warranty certificate from storage. Your product and original manufacturer warranty will not be affected."
+        confirmLabel="Remove Extended Warranty"
+        cancelLabel="Cancel"
+        variant="danger"
+        isLoading={isRemovingExt}
+        onConfirm={handleConfirmRemoveExtended}
+        onCancel={() => setRemoveExtOpen(false)}
       />
     </div>
   );

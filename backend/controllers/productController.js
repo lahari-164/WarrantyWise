@@ -1,6 +1,6 @@
 import Product from '../models/Product.js';
 import Maintenance from '../models/Maintenance.js';
-import { deleteFileFromGridFS } from '../services/documentService.js';
+import { deleteFileFromGridFS, getUserStorageUsage } from '../services/documentService.js';
 import { AppError, asyncHandler } from '../utils/appError.js';
 import {
   CATEGORIES,
@@ -8,6 +8,7 @@ import {
   cleanString,
   escapeRegex,
   getBody,
+  isPlainObject,
   parseDateField,
   parseNonNegativeInteger,
   parseNonNegativeNumber,
@@ -15,6 +16,8 @@ import {
   requireObjectId,
 } from '../utils/validationUtils.js';
 import {
+  EXTENDED_WARRANTY_STATUSES,
+  OVERALL_WARRANTY_STATUSES,
   WARRANTY_STATUSES,
   calculateWarrantyExpiry,
   serializeProduct,
@@ -30,6 +33,45 @@ const DB_SORTS = {
   name_desc: { productName: -1 },
 };
 const EXPIRY_SORTS = ['expiry_asc', 'expiry_desc'];
+
+// Validates and builds extended warranty fields while preserving any existing certificate metadata
+const buildExtendedWarrantyData = (extBody, existingExt = null) => {
+  if (!isPlainObject(extBody)) {
+    throw new AppError('Extended warranty data must be a JSON object', 400);
+  }
+  const today = todayUTC();
+  const provider = cleanString(extBody.provider, 'Warranty provider', { required: true, max: 100 });
+  const planName = cleanString(extBody.planName, 'Warranty plan name', { max: 100 });
+  const purchaseDate = parseDateField(extBody.purchaseDate, 'Extended warranty purchase date');
+  if (purchaseDate > today) {
+    throw new AppError('Extended warranty purchase date cannot be in the future', 400);
+  }
+  const cost = parseNonNegativeNumber(extBody.cost, 'Extended warranty cost');
+  const coverageStartDate = parseDateField(extBody.coverageStartDate, 'Coverage start date');
+  const coverageEndDate = parseDateField(extBody.coverageEndDate, 'Coverage end date');
+  if (coverageEndDate < coverageStartDate) {
+    throw new AppError('Coverage end date cannot be before the coverage start date', 400);
+  }
+  const policyNumber = cleanString(extBody.policyNumber, 'Policy number', { max: 80 });
+  const notes = cleanString(extBody.notes, 'Extended warranty notes', { max: 1000 });
+
+  const result = {
+    provider,
+    planName,
+    purchaseDate,
+    cost,
+    coverageStartDate,
+    coverageEndDate,
+    policyNumber,
+    notes,
+  };
+
+  if (existingExt?.document?.fileId) {
+    result.document = existingExt.document;
+  }
+
+  return result;
+};
 
 // Reads ONLY allowlisted fields. userId / warrantyExpiryDate / documents sent by the client are ignored.
 const buildProductData = (body, existing) => {
@@ -65,7 +107,12 @@ const buildProductData = (body, existing) => {
   }
   if (has('notes')) data.notes = cleanString(body.notes, 'Notes', { max: 1000 });
 
-  // Always recalculate the expiry from the final purchase date + duration
+  // Optional extended warranty on create/update (existing document metadata is always preserved)
+  if (has('extendedWarranty') && body.extendedWarranty !== null) {
+    data.extendedWarranty = buildExtendedWarrantyData(body.extendedWarranty, existing?.extendedWarranty);
+  }
+
+  // Always recalculate the original expiry from the final purchase date + duration
   const finalPurchaseDate = data.purchaseDate ?? existing?.purchaseDate;
   const finalDuration = data.warrantyDuration ?? existing?.warrantyDuration;
   data.warrantyExpiryDate = calculateWarrantyExpiry(finalPurchaseDate, finalDuration);
@@ -96,6 +143,9 @@ export const getProducts = asyncHandler(async (req, res) => {
   const search = queryString(req.query.search, 'search');
   const category = queryString(req.query.category, 'category');
   const warrantyStatus = queryString(req.query.warrantyStatus, 'warrantyStatus');
+  const overallStatus = queryString(req.query.overallStatus, 'overallStatus');
+  const extendedWarrantyStatus = queryString(req.query.extendedWarrantyStatus, 'extendedWarrantyStatus');
+  const hasExtendedWarranty = queryString(req.query.hasExtendedWarranty, 'hasExtendedWarranty');
   const sort = queryString(req.query.sort, 'sort') || 'newest';
 
   const filter = { userId: req.user._id };
@@ -114,6 +164,21 @@ export const getProducts = asyncHandler(async (req, res) => {
     }
     Object.assign(filter, warrantyStatusFilter(warrantyStatus, today));
   }
+  if (overallStatus && !OVERALL_WARRANTY_STATUSES.includes(overallStatus)) {
+    throw new AppError(`overallStatus must be one of: ${OVERALL_WARRANTY_STATUSES.join(', ')}`, 400);
+  }
+  if (extendedWarrantyStatus && !EXTENDED_WARRANTY_STATUSES.includes(extendedWarrantyStatus)) {
+    throw new AppError(
+      `extendedWarrantyStatus must be one of: ${EXTENDED_WARRANTY_STATUSES.join(', ')}`,
+      400
+    );
+  }
+  if (hasExtendedWarranty !== undefined) {
+    if (!['true', 'false'].includes(hasExtendedWarranty)) {
+      throw new AppError('hasExtendedWarranty must be "true" or "false"', 400);
+    }
+    filter.extendedWarranty = hasExtendedWarranty === 'true' ? { $ne: null } : null;
+  }
   if (!DB_SORTS[sort] && !EXPIRY_SORTS.includes(sort)) {
     throw new AppError(`sort must be one of: ${[...Object.keys(DB_SORTS), ...EXPIRY_SORTS].join(', ')}`, 400);
   }
@@ -125,21 +190,31 @@ export const getProducts = asyncHandler(async (req, res) => {
   }
   const products = await query;
 
-  // Expiry sorts happen in JS so products WITHOUT a warranty always come last
+  let serialized = products.map((p) => serializeProduct(p, today));
+
+  // Dynamic coverage status filters computed from actual UTC dates
+  if (overallStatus) {
+    serialized = serialized.filter((p) => p.overallWarrantyStatus === overallStatus);
+  }
+  if (extendedWarrantyStatus) {
+    serialized = serialized.filter((p) => p.extendedWarrantyStatus === extendedWarrantyStatus);
+  }
+
+  // Expiry sorts use effectiveWarrantyEndDate so products WITHOUT any coverage always come last
   if (EXPIRY_SORTS.includes(sort)) {
     const direction = sort === 'expiry_asc' ? 1 : -1;
-    products.sort((a, b) => {
-      if (!a.warrantyExpiryDate && !b.warrantyExpiryDate) return 0;
-      if (!a.warrantyExpiryDate) return 1;
-      if (!b.warrantyExpiryDate) return -1;
-      return (a.warrantyExpiryDate - b.warrantyExpiryDate) * direction;
+    serialized.sort((a, b) => {
+      if (!a.effectiveWarrantyEndDate && !b.effectiveWarrantyEndDate) return 0;
+      if (!a.effectiveWarrantyEndDate) return 1;
+      if (!b.effectiveWarrantyEndDate) return -1;
+      return a.effectiveWarrantyEndDate.localeCompare(b.effectiveWarrantyEndDate) * direction;
     });
   }
 
   res.json({
     success: true,
     message: 'Products fetched successfully',
-    data: { count: products.length, products: products.map((p) => serializeProduct(p, today)) },
+    data: { count: serialized.length, products: serialized },
   });
 });
 
@@ -156,6 +231,50 @@ export const updateProduct = asyncHandler(async (req, res) => {
   res.json({ success: true, message: 'Product updated successfully', data: { product: serializeProduct(product) } });
 });
 
+// Adds or updates extended warranty information while preserving any uploaded certificate
+export const upsertExtendedWarranty = asyncHandler(async (req, res) => {
+  const product = await findOwnedProduct(req);
+  const hadExisting = Boolean(product.extendedWarranty);
+  const nextExt = buildExtendedWarrantyData(getBody(req), product.extendedWarranty);
+  product.extendedWarranty = nextExt;
+  await product.save();
+
+  res.status(hadExisting ? 200 : 201).json({
+    success: true,
+    message: hadExisting
+      ? 'Extended warranty updated successfully'
+      : 'Extended warranty added successfully',
+    data: { product: serializeProduct(product) },
+  });
+});
+
+// Removes extended warranty info and deletes its GridFS certificate if present
+export const removeExtendedWarranty = asyncHandler(async (req, res) => {
+  const product = await findOwnedProduct(req);
+  if (!product.extendedWarranty) {
+    throw new AppError('No extended warranty found for this product', 404);
+  }
+
+  const certFileId = product.extendedWarranty.document?.fileId || null;
+  product.extendedWarranty = null;
+  await product.save();
+
+  const certificateDeleted = certFileId ? await deleteFileFromGridFS(certFileId) : false;
+  const storage = await getUserStorageUsage(req.user._id);
+
+  res.json({
+    success: true,
+    message: certFileId && !certificateDeleted
+      ? 'Extended warranty removed. Storage cleanup will be retried manually.'
+      : 'Extended warranty removed successfully',
+    data: {
+      product: serializeProduct(product),
+      deletedCertificate: Boolean(certificateDeleted),
+      storage,
+    },
+  });
+});
+
 export const deleteProduct = asyncHandler(async (req, res) => {
   const product = await findOwnedProduct(req);
 
@@ -170,7 +289,11 @@ export const deleteProduct = asyncHandler(async (req, res) => {
     console.error('Failed to delete maintenance records for product:', err.message);
   }
 
-  const fileIds = [product.invoiceDocument?.fileId, product.warrantyDocument?.fileId].filter(Boolean);
+  const fileIds = [
+    product.invoiceDocument?.fileId,
+    product.warrantyDocument?.fileId,
+    product.extendedWarranty?.document?.fileId,
+  ].filter(Boolean);
   const results = await Promise.all(fileIds.map((id) => deleteFileFromGridFS(id)));
 
   res.json({
